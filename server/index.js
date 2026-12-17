@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDB, save, uid, publicUser, GROUPS, SUBJECTS, SPLIT_SUBJECTS, businessDaysLeft } from './db.js';
 import { checkHomeworkWithAI } from './ai.js';
+import { CHSB_COMBINED_SUBJECTS, extractFileText, parseQuestionsFromText, normalizeQuestion, sameAnswer } from './chsb.js';
 import { sendTelegramPhoto, sendTelegramMessage } from './telegram.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -209,6 +210,7 @@ app.delete('/api/mocks/:id', (req, res) => {
 
 /* ---------------- BSB / CHSB preparation ---------------- */
 app.get('/api/prep', (_req, res) => res.json(getDB().prep));
+app.get('/api/chsb-subjects', (_req, res) => res.json({ combined: CHSB_COMBINED_SUBJECTS, all: SUBJECTS }));
 app.post('/api/prep', (req, res) => {
   const db = getDB();
   const { type, title, subject, content } = req.body || {};
@@ -1147,6 +1149,194 @@ app.delete('/api/quiz-questions/:id', (req, res) => {
   db.quizQuestions = (db.quizQuestions || []).filter((q) => q.id !== req.params.id);
   save();
   res.json({ ok: true });
+});
+
+/* ---------------- CHSB testlar (birlashgan fanlar + AI import) ---------------- */
+function chsbSubjectCounts(questions) {
+  const counts = {};
+  for (const q of questions || []) {
+    const s = q.subject || 'Boshqa';
+    counts[s] = (counts[s] || 0) + 1;
+  }
+  return counts;
+}
+app.get('/api/chsb-tests', (req, res) => {
+  const db = getDB();
+  const { group, admin } = req.query;
+  let list = [...(db.chsbTests || [])];
+  if (group) list = list.filter((t) => !t.group || t.group === 'all' || t.group === group);
+  list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  res.json(list.map((t) => ({
+    id: t.id,
+    title: t.title,
+    group: t.group || 'all',
+    subjects: t.subjects || [],
+    subjectCounts: chsbSubjectCounts(t.questions),
+    questionCount: (t.questions || []).length,
+    fileName: t.fileName || '',
+    createdAt: t.createdAt,
+    ...(admin ? { questions: t.questions || [] } : {}),
+  })));
+});
+app.post('/api/chsb-tests/parse', upload.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Fayl yuklanmadi' });
+  const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+  const subjects = String(req.body?.subjects || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const list = subjects.length ? subjects : CHSB_COMBINED_SUBJECTS;
+  try {
+    const text = await extractFileText(req.file.path, originalName);
+    const { questions, source } = await parseQuestionsFromText({ text, subjects: list });
+    res.json({ questions, source, fileName: originalName });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  } finally {
+    try { fs.unlinkSync(req.file.path); } catch { /* fayl allaqachon o'chirilgan */ }
+  }
+});
+app.post('/api/chsb-tests', (req, res) => {
+  const db = getDB();
+  const { title, group, subjects, questions, fileName } = req.body || {};
+  if (!title || !String(title).trim()) return res.status(400).json({ error: 'Test nomini kiriting' });
+  const list = (Array.isArray(questions) ? questions : []).map((q) => normalizeQuestion(q, subjects || CHSB_COMBINED_SUBJECTS)).filter(Boolean);
+  if (!list.length) return res.status(400).json({ error: 'Savollar bo\'sh. Avval faylni yuklab, savollarni ajratib oling.' });
+  // Har bir savolga ID beramiz; to'g'ri javob faqat serverda saqlanadi
+  const clean = list.map((q, i) => ({
+    id: 'q' + (i + 1) + '_' + Math.random().toString(36).slice(2, 6),
+    subject: q.subject,
+    question: q.question,
+    options: q.options || [],
+    answer: q.answer,
+  }));
+  const subjSet = [...new Set(clean.map((q) => q.subject).filter(Boolean))];
+  const t = {
+    id: uid('chsb'),
+    title: String(title).trim(),
+    group: group || 'all',
+    subjects: subjSet,
+    fileName: fileName || '',
+    questions: clean,
+    createdAt: new Date().toISOString(),
+  };
+  db.chsbTests.push(t);
+  save();
+  res.json({ id: t.id, title: t.title, group: t.group, subjects: t.subjects, subjectCounts: chsbSubjectCounts(clean), questionCount: clean.length, createdAt: t.createdAt });
+});
+app.delete('/api/chsb-tests/:id', (req, res) => {
+  const db = getDB();
+  db.chsbTests = (db.chsbTests || []).filter((t) => t.id !== req.params.id);
+  db.chsbAttempts = (db.chsbAttempts || []).filter((a) => a.testId !== req.params.id);
+  save();
+  res.json({ ok: true });
+});
+app.get('/api/chsb-tests/results', (req, res) => {
+  const db = getDB();
+  const { studentId, testId, admin } = req.query;
+  let list = [...(db.chsbAttempts || [])];
+  if (studentId) list = list.filter((a) => a.studentId === studentId);
+  if (testId) list = list.filter((a) => a.testId === testId);
+  list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  res.json(list.map((a) => {
+    const s = findStudent(db, a.studentId);
+    return {
+      id: a.id,
+      testId: a.testId,
+      testTitle: a.testTitle,
+      studentId: a.studentId,
+      studentName: s ? `${s.firstName} ${s.lastName}` : "O'quvchi",
+      group: s?.group || a.group || '',
+      total: a.total,
+      correct: a.correct,
+      wrong: a.total - a.correct,
+      percent: a.percent,
+      bySubject: a.bySubject,
+      createdAt: a.createdAt,
+      details: admin ? a.details : undefined,
+    };
+  }));
+});
+app.get('/api/chsb-tests/:id/take', (req, res) => {
+  const db = getDB();
+  const t = (db.chsbTests || []).find((x) => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'Test topilmadi' });
+  const { studentId } = req.query;
+  if (studentId) {
+    const s = findStudent(db, studentId);
+    if (!s) return res.status(404).json({ error: "O'quvchi topilmadi" });
+    if (t.group && t.group !== 'all' && t.group !== s.group) return res.status(403).json({ error: "Bu test sizning guruhingiz uchun emas" });
+  }
+  // To'g'ri javoblar o'quvchiga yuborilmaydi
+  res.json({
+    id: t.id,
+    title: t.title,
+    subjects: t.subjects || [],
+    questions: (t.questions || []).map((q) => ({ id: q.id, subject: q.subject, question: q.question, options: q.options || [] })),
+  });
+});
+app.post('/api/chsb-tests/:id/submit', (req, res) => {
+  const db = getDB();
+  const t = (db.chsbTests || []).find((x) => x.id === req.params.id);
+  if (!t) return res.status(404).json({ error: 'Test topilmadi' });
+  const { studentId, answers } = req.body || {};
+  const s = findStudent(db, studentId);
+  if (!s) return res.status(404).json({ error: "O'quvchi topilmadi" });
+  if (t.group && t.group !== 'all' && t.group !== s.group) return res.status(403).json({ error: "Bu test sizning guruhingiz uchun emas" });
+
+  // Javoblar massiv (savol tartibida) yoki {questionId: javob} bo'lishi mumkin
+  const answerMap = {};
+  if (Array.isArray(answers)) {
+    (t.questions || []).forEach((q, i) => { answerMap[q.id] = answers[i] ?? ''; });
+    for (const a of answers) if (a && typeof a === 'object' && a.questionId) answerMap[a.questionId] = a.answer ?? '';
+  } else if (answers && typeof answers === 'object') {
+    Object.assign(answerMap, answers);
+  }
+
+  const bySubject = {};
+  const details = [];
+  let correct = 0;
+  (t.questions || []).forEach((q) => {
+    const studentAnswer = String(answerMap[q.id] ?? '').trim();
+    const isCorrect = sameAnswer(studentAnswer, q.answer);
+    if (isCorrect) correct++;
+    const subj = q.subject || 'Boshqa';
+    bySubject[subj] ??= { total: 0, correct: 0, wrong: 0, percent: 0 };
+    bySubject[subj].total++;
+    if (isCorrect) bySubject[subj].correct++;
+    else bySubject[subj].wrong++;
+    details.push({
+      questionId: q.id,
+      subject: subj,
+      question: q.question,
+      options: q.options || [],
+      studentAnswer,
+      correctAnswer: q.answer,
+      correct: isCorrect,
+    });
+  });
+  for (const v of Object.values(bySubject)) {
+    v.percent = v.total ? Math.round((v.correct / v.total) * 100) : 0;
+  }
+  const total = (t.questions || []).length;
+  const percent = total ? Math.round((correct / total) * 100) : 0;
+  const attempt = {
+    id: uid('cha'),
+    testId: t.id,
+    testTitle: t.title,
+    studentId: s.id,
+    group: s.group,
+    total,
+    correct,
+    percent,
+    bySubject,
+    details,
+    answers: answerMap,
+    createdAt: new Date().toISOString(),
+  };
+  db.chsbAttempts.push(attempt);
+  save();
+  res.json({ id: attempt.id, testId: t.id, testTitle: t.title, total, correct, wrong: total - correct, percent, bySubject, details, createdAt: attempt.createdAt });
 });
 
 /* ---------------- Admin: settings ---------------- */

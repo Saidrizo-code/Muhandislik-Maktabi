@@ -458,6 +458,206 @@ function PrepAdminPage() {
   );
 }
 
+/* ---------------- CHSB testlar ---------------- */
+const CHSB_DEFAULT_SUBJECTS = ['Algebra', 'Geometriya', 'Ingliz tili', 'Fizika'];
+
+function ChsbTestsAdminPage({ meta }) {
+  const [tests, setTests] = useState([]);
+  const [attempts, setAttempts] = useState([]);
+  const [title, setTitle] = useState('');
+  const [group, setGroup] = useState('all');
+  const [subjects, setSubjects] = useState(CHSB_DEFAULT_SUBJECTS);
+  const [custom, setCustom] = useState('');
+  const [file, setFile] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [fileName, setFileName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const load = useCallback(() => {
+    api('/chsb-tests?admin=1').then(setTests).catch((e) => setError(e.message));
+    api('/chsb-tests/results?admin=1').then(setAttempts).catch(() => {});
+  }, []);
+  useEffect(load, [load]);
+
+  const toggleSubject = (s) => {
+    setSubjects((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
+  };
+  const addCustom = () => {
+    const v = custom.trim();
+    if (!v) return;
+    if (!subjects.includes(v)) setSubjects([...subjects, v]);
+    setCustom('');
+  };
+
+  const parseFile = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMsg('');
+    if (!file) return setError('Avval Word, Excel yoki matn faylini tanlang');
+    if (!subjects.length) return setError('Kamida bitta fan tanlang');
+    setBusy(true);
+    setQuestions([]);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('subjects', subjects.join(','));
+      const res = await api('/chsb-tests/parse', { method: 'POST', body: fd });
+      setQuestions(res.questions || []);
+      setFileName(res.fileName || file.name);
+      setMsg(`AI ${res.questions.length} ta savolni ajratdi. Tekshirib, "Testni saqlash" ni bosing.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveTest = async () => {
+    setError('');
+    setMsg('');
+    if (!title.trim()) return setError('Test nomini kiriting');
+    if (!questions.length) return setError('Avval faylni yuklab, savollarni ajratib oling');
+    setBusy(true);
+    try {
+      const res = await api('/chsb-tests', { method: 'POST', body: { title, group, subjects, questions, fileName } });
+      setMsg(`Test saqlandi: ${res.questionCount} ta savol (${Object.entries(res.subjectCounts).map(([s, n]) => `${s}: ${n}`).join(', ')})`);
+      setTitle('');
+      setGroup('all');
+      setSubjects(CHSB_DEFAULT_SUBJECTS);
+      setFile(null);
+      setQuestions([]);
+      setFileName('');
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeTest = async (id) => {
+    if (!confirm("Testni va uning natijalarini o'chirasizmi?")) return;
+    await api(`/chsb-tests/${id}`, { method: 'DELETE' });
+    load();
+  };
+
+  const groups = meta?.groups || [];
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>CHSB testlar</h1>
+          <p className="muted">Fanlarni bitta testga birlashtiring, Word/Excel faylni yuklang — AI savol va to'g'ri javoblarni ajratadi. To'g'ri javoblar o'quvchiga ko'rinmaydi, test oxirida server tekshiradi.</p>
+        </div>
+      </div>
+      <div className="card">
+        <h2>Yangi CHSB test</h2>
+        <div className="form grid-form">
+          <label>Test nomi<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="1-chorak CHSB" /></label>
+          <label>Guruh
+            <select value={group} onChange={(e) => setGroup(e.target.value)}>
+              <option value="all">Barcha guruhlar</option>
+              {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+            </select>
+          </label>
+          <div className="span-2">
+            <div className="muted small" style={{ marginBottom: 6 }}>Fanlar (bitta ramkada birlashadi)</div>
+            <div className="subject-chips">
+              {subjects.map((s) => (
+                <span className="subject-chip" key={s}>
+                  {s}
+                  <button type="button" onClick={() => toggleSubject(s)} title="Olib tashlash">×</button>
+                </span>
+              ))}
+            </div>
+            <div className="subject-add">
+              {CHSB_DEFAULT_SUBJECTS.filter((s) => !subjects.includes(s)).map((s) => (
+                <button type="button" key={s} className="btn small" onClick={() => toggleSubject(s)}>+ {s}</button>
+              ))}
+              <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Boshqa fan nomi (masalan Ona tili)" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustom(); } }} />
+              <button type="button" className="btn small" onClick={addCustom}>Fan qo'shish</button>
+            </div>
+          </div>
+          <label className="span-2">Fayl (Word .docx, Excel .xlsx/.xls, .csv, .txt)
+            <input type="file" accept=".docx,.xlsx,.xls,.csv,.txt,.md" onChange={(e) => { setFile(e.target.files[0] || null); setQuestions([]); setMsg(''); }} />
+          </label>
+          {error && <div className="alert error span-2">{error}</div>}
+          {msg && <div className="alert ok span-2">{msg}</div>}
+          <div className="span-2" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn primary" disabled={busy} onClick={parseFile}>{busy ? 'AI o\'qimoqda...' : 'AI orqali savollarni ajratish'}</button>
+            <button type="button" className="btn" disabled={busy || !questions.length} onClick={saveTest}>Testni saqlash ({questions.length} savol)</button>
+          </div>
+        </div>
+      </div>
+      {questions.length > 0 && (
+        <div className="card">
+          <h2>Ajratilgan savollar ({questions.length})</h2>
+          <div className="item-list">
+            {questions.map((q, i) => (
+              <div className="quiz-q" key={i}>
+                <div className="item-head">
+                  <div className="quiz-title">{i + 1}. {q.question}</div>
+                  <button type="button" className="btn danger small" onClick={() => setQuestions(questions.filter((_, idx) => idx !== i))}>O'chirish</button>
+                </div>
+                <div className="tags"><span className="tag blue">{q.subject}</span></div>
+                {q.options && q.options.length > 0 && (
+                  <div className="muted small" style={{ marginTop: 6 }}>
+                    {q.options.map((o, oi) => <div key={oi}>{String.fromCharCode(65 + oi)}) {o}</div>)}
+                  </div>
+                )}
+                <div className="chsb-answer ok">To'g'ri javob: {q.answer}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="item-list">
+        {tests.map((t) => (
+          <div className="card item" key={t.id}>
+            <div className="item-head">
+              <div>
+                <div className="item-title">{t.title}</div>
+                <div className="tags">
+                  {t.subjects.map((s) => <span className="tag blue" key={s}>{s}: {t.subjectCounts[s] || 0}</span>)}
+                  <span className="tag">Jami: {t.questionCount} savol</span>
+                  <span className="tag">{t.group === 'all' ? 'Barcha guruhlar' : t.group}</span>
+                  {t.fileName && <span className="tag">📄 {t.fileName}</span>}
+                </div>
+              </div>
+              <button className="btn danger small" onClick={() => removeTest(t.id)}>O'chirish</button>
+            </div>
+          </div>
+        ))}
+        {tests.length === 0 && <div className="empty">CHSB test yo'q.</div>}
+      </div>
+      {attempts.length > 0 && (
+        <div className="card table-card">
+          <h2>O'quvchilar natijalari</h2>
+          <table className="table">
+            <thead><tr><th>Sana</th><th>O'quvchi</th><th>Guruh</th><th>Test</th><th>Foiz</th><th>To'g'ri / Xato</th><th>Fanlar bo'yicha xato</th></tr></thead>
+            <tbody>
+              {attempts.map((a) => (
+                <tr key={a.id}>
+                  <td>{(a.createdAt || '').slice(0, 10)}</td>
+                  <td><b>{a.studentName}</b></td>
+                  <td>{a.group}</td>
+                  <td>{a.testTitle}</td>
+                  <td className={a.percent < 60 ? 'zero-text' : ''}><b>{a.percent}%</b></td>
+                  <td>{a.correct} / {a.wrong}</td>
+                  <td>{Object.entries(a.bySubject || {}).map(([s, v]) => `${s}: ${v.wrong}`).join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
 /* ---------------- Faollar jadvali ---------------- */
 function ActivityAdminPage() {
   const [ranking, setRanking] = useState([]);
@@ -1092,6 +1292,7 @@ export default function AdminApp({ session, onLogout }) {
     { to: '/admin/contest', label: 'Bellashuv', icon: '⚡' },
     { to: '/admin/bsb', label: 'BSB natijalari', icon: '🎯' },
     { to: '/admin/chsb', label: 'CHSB natijalari', icon: '🧪' },
+    { to: '/admin/chsb-tests', label: 'CHSB testlar', icon: '📝' },
     { to: '/admin/mocks', label: 'Mocklar', icon: '📝' },
     { to: '/admin/prep', label: 'BSB / CHSB', icon: '📘' },
     { to: '/admin/activity', label: 'Faollar jadvali', icon: '🏆' },
@@ -1108,6 +1309,7 @@ export default function AdminApp({ session, onLogout }) {
         <Route path="contest" element={<ContestAdminPage meta={meta} />} />
         <Route path="bsb" element={<ResultsPage kind="bsb" />} />
         <Route path="chsb" element={<ResultsPage kind="chsb" />} />
+        <Route path="chsb-tests" element={<ChsbTestsAdminPage meta={meta} />} />
         <Route path="mocks" element={<MocksPage meta={meta} />} />
         <Route path="prep" element={<PrepAdminPage />} />
         <Route path="activity" element={<ActivityAdminPage />} />

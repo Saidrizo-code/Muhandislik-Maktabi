@@ -135,6 +135,194 @@ function MockPage({ user }) {
   );
 }
 
+/* ---------------- CHSB testlar ---------------- */
+function ChsbTests({ user }) {
+  const [tests, setTests] = useState([]);
+  const [results, setResults] = useState([]);
+  const [active, setActive] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api(`/chsb-tests?group=${encodeURIComponent(user.group || '')}`).then(setTests).catch((e) => setError(e.message));
+    api(`/chsb-tests/results?studentId=${user.id}`).then(setResults).catch(() => {});
+  }, [user.group, user.id]);
+  useEffect(load, [load]);
+
+  const start = async (id) => {
+    setError('');
+    setResult(null);
+    setBusy(true);
+    try {
+      const res = await api(`/chsb-tests/${id}/take?studentId=${user.id}`);
+      setActive(res);
+      setAnswers({});
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!active) return;
+    const blank = active.questions.filter((q) => !String(answers[q.id] ?? '').trim()).length;
+    if (blank && !confirm(`${blank} ta savolga javob berilmagan. Baribir yakunlaysizmi?`)) return;
+    setError('');
+    setBusy(true);
+    try {
+      const res = await api(`/chsb-tests/${active.id}/submit`, {
+        method: 'POST',
+        body: { studentId: user.id, answers },
+      });
+      setResult(res);
+      setActive(null);
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (result) {
+    return (
+      <div className="card">
+        <div className="page-head" style={{ marginBottom: 10 }}>
+          <div>
+            <h2>{result.testTitle} — natija</h2>
+            <p className="muted small">To'g'ri javoblar: {result.correct} / {result.total} • Xatolar: {result.wrong}</p>
+          </div>
+          <div className="chsb-score">{result.percent}%</div>
+        </div>
+        <table className="table">
+          <thead><tr><th>Fan</th><th>Savollar</th><th>To'g'ri</th><th>Xato</th><th>Foiz</th></tr></thead>
+          <tbody>
+            {Object.entries(result.bySubject).map(([subj, v]) => (
+              <tr key={subj}>
+                <td><b>{subj}</b></td>
+                <td>{v.total}</td>
+                <td>{v.correct}</td>
+                <td className={v.wrong ? 'zero-text' : ''}>{v.wrong}</td>
+                <td><b>{v.percent}%</b></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {result.details.filter((d) => !d.correct).length > 0 && (
+          <>
+            <h2 style={{ marginTop: 18 }}>Xato qilingan savollar</h2>
+            <div className="item-list">
+              {result.details.filter((d) => !d.correct).map((d, i) => (
+                <div className="quiz-q" key={d.questionId || i}>
+                  <div className="quiz-title">{d.question}</div>
+                  <div className="tags"><span className="tag blue">{d.subject}</span></div>
+                  <div className="chsb-answer bad">Sizning javobingiz: {d.studentAnswer || '—'}</div>
+                  <div className="chsb-answer ok">To'g'ri javob: {d.correctAnswer}</div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        <div style={{ marginTop: 14 }}>
+          <button className="btn primary" onClick={() => setResult(null)}>Yopish</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (active) {
+    return (
+      <div className="card">
+        <h2>{active.title}</h2>
+        {error && <div className="alert error">{error}</div>}
+        <form className="form" onSubmit={submit}>
+          {active.questions.map((q, qi) => (
+            <div className="quiz-q" key={q.id || qi}>
+              <div className="quiz-title">{qi + 1}. {q.question}</div>
+              <div className="tags" style={{ marginBottom: 8 }}><span className="tag blue">{q.subject}</span></div>
+              {q.options && q.options.length > 0 ? (
+                <div className="quiz-options">
+                  {q.options.map((opt, oi) => (
+                    <label key={oi} className={'quiz-opt' + (answers[q.id] === opt ? ' active' : '')}>
+                      <input
+                        type="radio"
+                        name={'chsb' + qi}
+                        checked={answers[q.id] === opt}
+                        onChange={() => setAnswers({ ...answers, [q.id]: opt })}
+                      />
+                      {opt}
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <input
+                  value={answers[q.id] || ''}
+                  onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
+                  placeholder="Javobingizni yozing"
+                />
+              )}
+            </div>
+          ))}
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn primary" disabled={busy}>{busy ? 'Tekshirilmoqda...' : 'Yakunlash va tekshirish'}</button>
+            <button type="button" className="btn" onClick={() => { setActive(null); setAnswers({}); }}>Bekor qilish</button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="card">
+      <h2>CHSB testlar</h2>
+      {error && <div className="alert error">{error}</div>}
+      {tests.length === 0 ? (
+        <div className="empty">Hozircha CHSB test yo'q.</div>
+      ) : (
+        <div className="item-list">
+          {tests.map((t) => (
+            <div className="card item" key={t.id}>
+              <div className="item-head">
+                <div>
+                  <div className="item-title">{t.title}</div>
+                  <div className="tags">
+                    {t.subjects.map((s) => <span className="tag blue" key={s}>{s}: {t.subjectCounts[s] || 0}</span>)}
+                    <span className="tag">Jami: {t.questionCount} savol</span>
+                  </div>
+                </div>
+                <button className="btn primary small" disabled={busy} onClick={() => start(t.id)}>Testni boshlash</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {results.length > 0 && (
+        <>
+          <h2 style={{ marginTop: 18 }}>CHSB test natijalarim</h2>
+          <table className="table">
+            <thead><tr><th>Sana</th><th>Test</th><th>Foiz</th><th>To'g'ri / Xato</th><th>Fanlar bo'yicha xato</th></tr></thead>
+            <tbody>
+              {results.map((r) => (
+                <tr key={r.id}>
+                  <td>{(r.createdAt || '').slice(0, 10)}</td>
+                  <td>{r.testTitle}</td>
+                  <td><b>{r.percent}%</b></td>
+                  <td>{r.correct} / {r.wrong}</td>
+                  <td>{Object.entries(r.bySubject || {}).map(([s, v]) => `${s}: ${v.wrong}`).join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+}
+
 /* ---------------- BSB / CHSB ---------------- */
 function PrepPage({ type, user }) {
   const [prep, setPrep] = useState({ bsb: [], chsb: [] });
@@ -157,6 +345,7 @@ function PrepPage({ type, user }) {
         </div>
       </div>
       {error && <div className="alert error">{error}</div>}
+      {type === 'chsb' && user && <ChsbTests user={user} />}
       {user && (
         <div className="card">
           <h2>{label} natijalarim</h2>

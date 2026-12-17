@@ -44,6 +44,8 @@ function seed() {
     attendanceReports: {},
     bsbResults: [],
     chsbResults: [],
+    chsbTests: [],
+    chsbAttempts: [],
     classTeachers: {},
     quizQuestions: [],
     contestAttempts: [],
@@ -79,6 +81,8 @@ function load() {
     data.attendanceReports ??= {};
     data.bsbResults ??= [];
     data.chsbResults ??= [];
+    data.chsbTests ??= [];
+    data.chsbAttempts ??= [];
     data.settings.telegramToken ??= '';
     data.settings.telegramGroups ??= {};
     data.settings.loginVideo ??= '';

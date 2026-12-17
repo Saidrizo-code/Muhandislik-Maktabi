@@ -443,3 +443,17 @@ textarea { resize: vertical; }
 .report-list { display: flex; flex-direction: column; gap: 10px; }
 .report-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .report-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* CHSB testlar */
+.chsb-score { font-size: 44px; font-weight: 800; color: var(--blue); line-height: 1; }
+.chsb-answer { padding: 8px 10px; border-radius: 8px; margin-top: 6px; font-size: 14px; }
+.chsb-answer.ok { background: #ecfdf5; color: #047857; }
+.chsb-answer.bad { background: #fef2f2; color: #b91c1c; }
+.subject-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.subject-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-weight: 600; font-size: 14px; }
+.subject-chip button { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; padding: 0; }
+.subject-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.subject-add input { flex: 1; min-width: 180px; }
+[data-theme="dark"] .chsb-answer.ok { background: #064e3b; color: #a7f3d0; }
+[data-theme="dark"] .chsb-answer.bad { background: #7f1d1d; color: #fecaca; }
+[data-theme="dark"] .subject-chip { background: #172554; color: #bfdbfe; }
