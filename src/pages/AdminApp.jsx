@@ -802,9 +802,10 @@ function AttendanceAdminPage({ meta }) {
       const res = await api('/attendance/face', { method: 'POST', body: { descriptor, image } });
       const st = { keldi: 'keldi', kech_qoldi: 'kech qoldi', ketdi: 'ketdi' }[res.record.status] || 'davomat qilindi';
       const tgText = res.telegram?.ok ? 'Telegramga yuborildi' : 'Telegramga chiqmadi';
-      setMarkMsg(`Davomat qilindi: ${res.record.studentName} — ${st}. ${tgText}.`);
+      const msg = `Davomat qilindi: ${res.record.studentName} — ${st}. ${tgText}.`;
+      setMarkMsg(msg);
       load();
-      return true;
+      return msg;
     } catch (err) {
       setMarkErr(err.message);
       return false;
@@ -863,7 +864,7 @@ function AttendanceAdminPage({ meta }) {
           <div className="form">
             {markMsg && <div className="alert ok">{markMsg}</div>}
             {markErr && <div className="alert error">{markErr}</div>}
-            <FaceCapture onScan={markByFace} buttonLabel="Davomat qilish" />
+            <FaceCapture onScan={markByFace} buttonLabel="Davomat qilish" fullscreen continuous />
           </div>
         </div>
       </div>
