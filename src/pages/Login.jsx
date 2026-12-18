@@ -124,9 +124,6 @@ export default function Login({ onLogin }) {
             </div>
           )}
 
-          <div className="login-hint">
-            <b>Demo:</b> admin / admin123 &nbsp;•&nbsp; ustoz / 12345 &nbsp;•&nbsp; 7.01-01 / 12345
-          </div>
         </div>
       </div>
     </div>

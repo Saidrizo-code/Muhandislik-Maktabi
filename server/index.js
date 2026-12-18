@@ -5,7 +5,7 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getDB, save, uid, publicUser, GROUPS, SUBJECTS, SPLIT_SUBJECTS, businessDaysLeft } from './db.js';
+import { initDB, getDB, save, uid, publicUser, GROUPS, SUBJECTS, SPLIT_SUBJECTS, businessDaysLeft } from './db.js';
 import { checkHomeworkWithAI } from './ai.js';
 import { CHSB_COMBINED_SUBJECTS, extractFileText, parseQuestionsFromText, normalizeQuestion, sameAnswer } from './chsb.js';
 import { sendTelegramPhoto, sendTelegramMessage } from './telegram.js';
@@ -1384,6 +1384,7 @@ if (fs.existsSync(DIST)) {
 }
 
 const PORT = Number(process.env.PORT) || 3001;
+await initDB();
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Server: http://127.0.0.1:${PORT}`);
 });

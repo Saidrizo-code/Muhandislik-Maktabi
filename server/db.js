@@ -1,11 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import pg from 'pg';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Render kabi serverlarda ma'lumotlarni doimiy diskka saqlash uchun DATA_DIR beriladi
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
+// Doimiy tashqi baza (masalan Neon Postgres). Berilsa, baza shu yerda saqlanadi.
+const DATABASE_URL = process.env.DATABASE_URL || '';
+let pool = null;
+let saveChain = Promise.resolve();
 
 export const GROUPS = ['7.01', '7.02', '8.01', '8.02', '9.01', '9.02', '10.01', '10.02', '11.01', '11.02'];
 export const SUBJECTS = ['Matematika', 'Fizika', 'Informatika', 'Ingliz tili', 'Ona tili', 'Kimyo'];
@@ -72,53 +77,104 @@ function seed() {
   };
 }
 
-function load() {
+function migrate(d) {
+  // Eski bazani yangi maydonlar bilan to'ldirish
+  d.attendance ??= [];
+  d.attendanceReports ??= {};
+  d.bsbResults ??= [];
+  d.chsbResults ??= [];
+  d.chsbTests ??= [];
+  d.chsbAttempts ??= [];
+  d.settings ??= {};
+  d.settings.telegramToken ??= '';
+  d.settings.telegramGroups ??= {};
+  d.settings.loginVideo ??= '';
+  d.classTeachers ??= {};
+  d.quizQuestions ??= [];
+  d.contestAttempts ??= [];
+  // O'quvchi kichik guruhi: 1 yoki 2 (Matematika va Fizika uchun)
+  for (const s of d.students || []) {
+    if (s.subgroup !== 1 && s.subgroup !== 2) s.subgroup = 1;
+  }
+  // Ustoz: fan, bir nechta sinf va kichik guruh
+  for (const t of d.teachers || []) {
+    if (!Array.isArray(t.groups) || t.groups.length === 0) {
+      t.groups = t.group ? [t.group] : [];
+    }
+    t.group = t.groups[0] || '';
+    t.subject ??= '';
+    if (SPLIT_SUBJECTS.includes(t.subject)) {
+      if (t.subgroup !== 1 && t.subgroup !== 2) t.subgroup = 1;
+    } else {
+      t.subgroup = null;
+    }
+  }
+  return d;
+}
+
+function loadLocal() {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   if (fs.existsSync(DB_PATH)) {
-    data = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-    // Eski bazani yangi maydonlar bilan to'ldirish
-    data.attendance ??= [];
-    data.attendanceReports ??= {};
-    data.bsbResults ??= [];
-    data.chsbResults ??= [];
-    data.chsbTests ??= [];
-    data.chsbAttempts ??= [];
-    data.settings.telegramToken ??= '';
-    data.settings.telegramGroups ??= {};
-    data.settings.loginVideo ??= '';
-    data.classTeachers ??= {};
-    data.quizQuestions ??= [];
-    data.contestAttempts ??= [];
-    // O'quvchi kichik guruhi: 1 yoki 2 (Matematika va Fizika uchun)
-    for (const s of data.students || []) {
-      if (s.subgroup !== 1 && s.subgroup !== 2) s.subgroup = 1;
-    }
-    // Ustoz: fan, bir nechta sinf va kichik guruh
-    for (const t of data.teachers || []) {
-      if (!Array.isArray(t.groups) || t.groups.length === 0) {
-        t.groups = t.group ? [t.group] : [];
-      }
-      t.group = t.groups[0] || '';
-      t.subject ??= '';
-      if (SPLIT_SUBJECTS.includes(t.subject)) {
-        if (t.subgroup !== 1 && t.subgroup !== 2) t.subgroup = 1;
-      } else {
-        t.subgroup = null;
-      }
-    }
+    data = migrate(JSON.parse(fs.readFileSync(DB_PATH, 'utf8')));
   } else {
     data = seed();
-    save();
+    saveLocal();
+  }
+  return data;
+}
+
+function saveLocal() {
+  try {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), 'utf8');
+  } catch (err) {
+    console.error('Lokal faylga saqlash xatosi:', err.message);
+  }
+}
+
+async function saveRemote() {
+  await pool.query(
+    `INSERT INTO app_state (id, data, updated_at) VALUES (1, $1::jsonb, now())
+     ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+    [JSON.stringify(data)]
+  );
+}
+
+// Server ishga tushishidan oldin bazani yuklaydi.
+export async function initDB() {
+  if (DATABASE_URL) {
+    pool = new pg.Pool({
+      connectionString: DATABASE_URL,
+      ssl: /localhost|127\.0\.0\.1/.test(DATABASE_URL) ? false : { rejectUnauthorized: false },
+    });
+    await pool.query('CREATE TABLE IF NOT EXISTS app_state (id int primary key, data jsonb not null, updated_at timestamptz not null default now())');
+    const { rows } = await pool.query('SELECT data FROM app_state WHERE id = 1');
+    if (rows[0]) {
+      data = migrate(rows[0].data);
+    } else {
+      data = seed();
+      await saveRemote();
+    }
+    console.log('Baza: Postgres (doimiy)');
+  } else {
+    loadLocal();
+    console.log('Baza: lokal fayl (data/db.json)');
   }
   return data;
 }
 
 export function save() {
-  fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), 'utf8');
+  saveLocal();
+  if (pool) {
+    // Yozishlar navbat bilan ketadi, xato bo'lsa log yoziladi
+    saveChain = saveChain.then(saveRemote).catch((err) => {
+      console.error('Bazaga saqlash xatosi:', err.message);
+    });
+  }
 }
 
 export function getDB() {
-  if (!data) load();
+  if (!data) loadLocal();
   return data;
 }
 
