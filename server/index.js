@@ -9,6 +9,7 @@ import { initDB, getDB, save, uid, publicUser, GROUPS, SUBJECTS, SPLIT_SUBJECTS,
 import { checkHomeworkWithAI } from './ai.js';
 import { CHSB_COMBINED_SUBJECTS, extractFileText, parseQuestionsFromText, normalizeQuestion, sameAnswer } from './chsb.js';
 import { sendTelegramPhoto, sendTelegramMessage } from './telegram.js';
+import { applyRoyxat } from './royxat.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -1385,6 +1386,7 @@ if (fs.existsSync(DIST)) {
 
 const PORT = Number(process.env.PORT) || 3001;
 await initDB();
+applyRoyxat(getDB());
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Server: http://127.0.0.1:${PORT}`);
 });

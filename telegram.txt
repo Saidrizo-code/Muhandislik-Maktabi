@@ -1,0 +1,16 @@
+# Telegram guruh ID lari
+# Har bir guruh alohida qatorda: guruh- guruh_id
+# Namuna: 8.01- -5486079244
+# ID yozilmagan guruhga hisobot yuborilmaydi.
+# Server ishga tushganda bu ID lar sozlamalarga qo'shiladi.
+
+7.01-
+7.02-
+8.01-
+8.02-
+9.01-
+9.02-
+10.01-
+10.02-
+11.01-
+11.02-

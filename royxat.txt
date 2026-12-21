@@ -1,0 +1,38 @@
+# O'quvchilar ro'yxati
+# Har bir guruh alohida qatorda "8.01-" ko'rinishida yoziladi.
+# Keyin o'quvchilar shu ko'rinishda yoziladi:
+#   ism= Ali familiya= Valiyev login= 8.01-01 parol= 12345
+# Yoki bitta qatorda: 8.01- ism= Ali familiya= Valiyev login= 8.01-01 parol= 12345
+# # bilan boshlangan qatorlar hisobga olinmaydi.
+# Server ishga tushganda bu fayldagi o'quvchilar bazaga qo'shiladi.
+# Login band bo'lsa, o'sha o'quvchi yangilanadi (parol, ism, familiya).
+
+7.01-
+ism= familiya= login= parol=
+
+7.02-
+ism= familiya= login= parol=
+
+8.01-
+ism= familiya= login= parol=
+
+8.02-
+ism= familiya= login= parol=
+
+9.01-
+ism= familiya= login= parol=
+
+9.02-
+ism= familiya= login= parol=
+
+10.01-
+ism= familiya= login= parol=
+
+10.02-
+ism= familiya= login= parol=
+
+11.01-
+ism= familiya= login= parol=
+
+11.02-
+ism= familiya= login= parol=
