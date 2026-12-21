@@ -146,7 +146,13 @@ export async function initDB() {
     pool = new pg.Pool({
       connectionString: DATABASE_URL,
       ssl: /localhost|127\.0\.0\.1/.test(DATABASE_URL) ? false : { rejectUnauthorized: false },
+      max: 5,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 15000,
+      keepAlive: true,
     });
+    // Tashqi baza uxlab qolsa yoki aloqa uzilsa, server yiqilmasin
+    pool.on('error', (err) => console.error('Postgres aloqa xatosi:', err.message));
     await pool.query('CREATE TABLE IF NOT EXISTS app_state (id int primary key, data jsonb not null, updated_at timestamptz not null default now())');
     const { rows } = await pool.query('SELECT data FROM app_state WHERE id = 1');
     if (rows[0]) {

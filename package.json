@@ -11,7 +11,8 @@
     "client": "vite",
     "server": "node server/index.js",
     "build": "vite build",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "db:push": "node server/db-push.js"
   },
   "dependencies": {
     "@google/genai": "^3.11.1",
