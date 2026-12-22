@@ -395,6 +395,9 @@ app.get('/api/teachers/:id/dashboard', (req, res) => {
     unchecked,
     notDone: [...notDoneSubs.map((n) => ({ ...n, deadline: hws.find((h) => h.id === n.homeworkId)?.deadline || '' })), ...missing],
     students: students.map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`, group: s.group, coins: s.coins || 0 })),
+    allStudents: [...db.students]
+      .sort((a, b) => String(a.group || '').localeCompare(String(b.group || ''), undefined, { numeric: true }) || String(a.lastName || '').localeCompare(String(b.lastName || '')))
+      .map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`, group: s.group })),
   });
 });
 
@@ -1099,9 +1102,6 @@ app.post('/api/notifications', (req, res) => {
   } else if (toRole === 'student') {
     const s = findStudent(db, studentId);
     if (!s) return res.status(404).json({ error: "O'quvchi topilmadi" });
-    if (teacher && !teacherStudents(db, teacher).some((x) => x.id === s.id)) {
-      return res.status(403).json({ error: "Bu o'quvchi sizning sinfingizda emas" });
-    }
     n.toRole = 'student';
     n.toId = s.id;
     n.toName = `${s.firstName} ${s.lastName}`;

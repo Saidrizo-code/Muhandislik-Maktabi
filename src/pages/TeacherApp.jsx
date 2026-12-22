@@ -808,7 +808,7 @@ export default function TeacherApp({ session, onLogout }) {
         <Route path="notdone" element={<NotDoneTab data={data} />} />
         <Route path="results" element={<TeacherResultsPage user={user} data={data} />} />
         <Route path="class-control" element={<ClassControlPage user={user} />} />
-        <Route path="notifications" element={<TeacherNotifications user={user} students={data?.students || []} groups={data?.groups || []} />} />
+        <Route path="notifications" element={<TeacherNotifications user={user} students={data?.allStudents || []} groups={data?.groups || []} />} />
         <Route path="chat" element={<ChatPanel role="teacher" user={user} />} />
         <Route path="activity" element={<ActivityTab user={user} data={data} reload={reload} />} />
       </Routes>
