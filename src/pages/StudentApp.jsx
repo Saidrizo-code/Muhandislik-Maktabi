@@ -4,6 +4,8 @@ import Layout from '../components/Layout.jsx';
 import Certificate from '../components/Certificate.jsx';
 import FaceCapture from '../components/FaceCapture.jsx';
 import PhotoCapture from '../components/PhotoCapture.jsx';
+import ChatPanel from '../components/Chat.jsx';
+import { StudentNotifications } from '../components/Notifications.jsx';
 import { api } from '../lib/api.js';
 
 const STATE_LABEL = {
@@ -798,9 +800,20 @@ function ProfilePage({ user, onUserUpdate }) {
 export default function StudentApp({ session, onLogout, onUserUpdate }) {
   const user = session.user;
   const [overview, setOverview] = useState(null);
+  const [unread, setUnread] = useState(0);
   useEffect(() => {
     api(`/students/${user.id}/overview`).then(setOverview).catch(() => {});
   }, [user.id, user.hasFace]);
+  useEffect(() => {
+    const loadUnread = () => {
+      api(`/notifications?role=student&id=${encodeURIComponent(user.id)}`)
+        .then((d) => setUnread(d.unread || 0))
+        .catch(() => {});
+    };
+    loadUnread();
+    const t = setInterval(loadUnread, 15000);
+    return () => clearInterval(t);
+  }, [user.id]);
 
   const nav = [
     { to: '/student', label: 'Bosh sahifa', icon: '🏠', end: true },
@@ -809,6 +822,8 @@ export default function StudentApp({ session, onLogout, onUserUpdate }) {
     { to: '/student/bsb', label: 'BSB ga tayyorgarlik', icon: '📘' },
     { to: '/student/chsb', label: 'CHSB ga tayyorgarlik', icon: '📗' },
     { to: '/student/homework', label: 'Uyga vazifalar', icon: '📚', badge: overview?.pendingHomework || 0 },
+    { to: '/student/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
+    { to: '/student/chat', label: 'Umumiy chat', icon: '💬' },
     { to: '/student/activity', label: 'Faollar jadvali', icon: '🏆' },
     { to: '/student/certificate', label: 'Sertifikat', icon: '🎖️' },
     { to: '/student/profile', label: 'Profil / Face ID', icon: '🙂' },
@@ -823,6 +838,8 @@ export default function StudentApp({ session, onLogout, onUserUpdate }) {
         <Route path="bsb" element={<PrepPage type="bsb" user={user} />} />
         <Route path="chsb" element={<PrepPage type="chsb" user={user} />} />
         <Route path="homework" element={<HomeworkPage user={user} />} />
+        <Route path="notifications" element={<StudentNotifications user={user} />} />
+        <Route path="chat" element={<ChatPanel role="student" user={user} />} />
         <Route path="activity" element={<ActivityPage user={user} />} />
         <Route path="certificate" element={<CertificatePage user={user} />} />
         <Route path="profile" element={<ProfilePage user={user} onUserUpdate={onUserUpdate} />} />

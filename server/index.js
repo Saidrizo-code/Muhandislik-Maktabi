@@ -386,6 +386,7 @@ app.get('/api/teachers/:id/dashboard', (req, res) => {
     subgroup: tSub,
     split: tSplit,
     groupLabel: tGroups.join(', ') + (tSplit ? ` • ${tSub}-guruh` : ''),
+    classTeacherGroups: GROUPS.filter((g) => db.classTeachers?.[g] === t.id),
     homeworks: hws.map((h) => ({
       ...h,
       submissionsCount: subs.filter((x) => x.homeworkId === h.id).length,
@@ -393,7 +394,7 @@ app.get('/api/teachers/:id/dashboard', (req, res) => {
     })),
     unchecked,
     notDone: [...notDoneSubs.map((n) => ({ ...n, deadline: hws.find((h) => h.id === n.homeworkId)?.deadline || '' })), ...missing],
-    students: students.map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`, coins: s.coins || 0 })),
+    students: students.map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`, group: s.group, coins: s.coins || 0 })),
   });
 });
 
@@ -453,9 +454,9 @@ app.put('/api/submissions/:id/check', (req, res) => {
 app.get('/api/students', (_req, res) => res.json(getDB().students.map((s) => publicUser(s, 'student'))));
 app.post('/api/students', (req, res) => {
   const db = getDB();
-  const { firstName, lastName, login, password, group, missedDays, grades, subgroup } = req.body || {};
-  if (!firstName || !lastName || !login || !password || !group) {
-    return res.status(400).json({ error: "Ism, familiya, login, parol va guruhni kiriting" });
+  const { firstName, lastName, login, password, group, missedDays, grades, subgroup, parentPhone } = req.body || {};
+  if (!firstName || !lastName || !login || !password || !group || !String(parentPhone || '').trim()) {
+    return res.status(400).json({ error: "Ism, familiya, login, parol, guruh va ota-ona telefonini kiriting" });
   }
   const taken =
     db.students.some((s) => s.login === login) ||
@@ -470,6 +471,7 @@ app.post('/api/students', (req, res) => {
     password,
     group,
     subgroup: Number(subgroup) === 2 ? 2 : 1,
+    parentPhone: String(parentPhone).trim(),
     missedDays: Number(missedDays) || 0,
     grades: grades || {},
     coins: 0,
@@ -486,7 +488,7 @@ app.put('/api/students/:id', (req, res) => {
   if (!s) return res.status(404).json({ error: "O'quvchi topilmadi" });
   const { password, faceDescriptors, ...rest } = req.body || {};
   if (password) s.password = password;
-  for (const k of ['firstName', 'lastName', 'login', 'group', 'grades']) {
+  for (const k of ['firstName', 'lastName', 'login', 'group', 'grades', 'parentPhone']) {
     if (rest[k] !== undefined) s[k] = rest[k];
   }
   if (rest.subgroup !== undefined) s.subgroup = Number(rest.subgroup) === 2 ? 2 : 1;
@@ -937,6 +939,250 @@ app.put('/api/class-teachers', (req, res) => {
   db.classTeachers = clean;
   save();
   res.json({ classTeachers: clean });
+});
+
+/* ---------------- Sinf nazorati (sinf rahbari uchun) ---------------- */
+app.get('/api/teachers/:id/class', (req, res) => {
+  const db = getDB();
+  const t = findTeacher(db, req.params.id);
+  if (!t) return res.status(404).json({ error: 'Ustoz topilmadi' });
+  const myGroups = GROUPS.filter((g) => db.classTeachers?.[g] === t.id);
+  const today = tashkentNow().date;
+  const date = req.query.date || today;
+  const classes = myGroups.map((group) => {
+    const students = db.students
+      .filter((s) => s.group === group)
+      .sort((a, b) =>
+        String(a.lastName || '').localeCompare(String(b.lastName || ''), 'uz') ||
+        String(a.firstName || '').localeCompare(String(b.firstName || ''), 'uz'));
+    const recs = db.attendance.filter((r) => r.date === date && r.personType !== 'teacher' && r.group === group);
+    const early = [], late = [], left = [], absent = [];
+    const list = students.map((s) => {
+      const visible = db.homeworks.filter((h) => studentSeesHomework(s, h));
+      const doneIds = new Set(
+        db.submissions.filter((x) => x.studentId === s.id && x.status === 'accepted').map((x) => x.homeworkId)
+      );
+      const homeworkDone = visible.filter((h) => doneIds.has(h.id)).length;
+      const chsb = (db.chsbAttempts || [])
+        .filter((a) => a.studentId === s.id)
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      const chsbAvg = chsb.length ? Math.round(chsb.reduce((n, a) => n + (a.percent || 0), 0) / chsb.length) : null;
+      const bsb = (db.bsbResults || [])
+        .filter((r) => r.studentId === s.id)
+        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+      const srecs = recs.filter((r) => r.studentId === s.id).sort((a, b) => (a.at || '').localeCompare(b.at || ''));
+      let todayStatus = 'absent';
+      if (srecs.some((r) => r.status === 'keldi')) todayStatus = 'keldi';
+      else if (srecs.some((r) => r.status === 'kech_qoldi')) todayStatus = 'kech_qoldi';
+      else if (srecs.some((r) => r.status === 'ketdi')) todayStatus = 'ketdi';
+      else if (srecs.length) todayStatus = 'marked';
+      const first = srecs.find((r) => r.status === todayStatus) || srecs[0] || null;
+      const name = `${s.firstName} ${s.lastName}`;
+      if (todayStatus === 'absent') absent.push(name);
+      else if (todayStatus === 'keldi') early.push({ name, time: first?.time || '' });
+      else if (todayStatus === 'kech_qoldi') late.push({ name, time: first?.time || '' });
+      else if (todayStatus === 'ketdi') left.push({ name, time: first?.time || '' });
+      return {
+        id: s.id,
+        firstName: s.firstName,
+        lastName: s.lastName,
+        name,
+        parentPhone: s.parentPhone || '',
+        subgroup: s.subgroup || 1,
+        coins: s.coins || 0,
+        homeworkDone,
+        homeworkTotal: visible.length,
+        chsbCount: chsb.length,
+        chsbAvg,
+        chsbLast: chsb.slice(0, 3).map((a) => ({
+          title: a.testTitle || '',
+          percent: a.percent || 0,
+          correct: a.correct || 0,
+          total: a.total || 0,
+          createdAt: a.createdAt || '',
+        })),
+        bsbLast: bsb.slice(0, 3).map((r) => ({ subject: r.subject || '', score: r.score || 0, date: r.date || '' })),
+        todayStatus,
+        todayTime: first?.time || '',
+      };
+    });
+    return {
+      group,
+      date,
+      today: { total: students.length, present: early.length + late.length + left.length, early, late, left, absent },
+      students: list,
+    };
+  });
+  res.json({ teacher: `${t.firstName} ${t.lastName}`, groups: myGroups, date, classes });
+});
+
+/* ---------------- Bildirishnomalar (ustoz va admin yozadi, o'quvchi taklifnoma yuboradi) ---------------- */
+const NOTIF_KINDS = ['info', 'warning', 'complaint'];
+
+app.get('/api/notifications', (req, res) => {
+  const db = getDB();
+  const { role, id, category, tab } = req.query;
+  let list = [...(db.notifications || [])];
+  if (tab === 'admin') {
+    if (category === 'taklif') list = list.filter((n) => n.category === 'taklif');
+    else if (category === 'notice') list = list.filter((n) => n.category !== 'taklif');
+  } else {
+    list = list.filter((n) => n.toRole === role && n.toId === id);
+  }
+  list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const unread = (tab === 'admin' && !category ? db.notifications || [] : list).filter((n) => !n.read).length;
+  res.json({ list, unread });
+});
+
+app.post('/api/notifications', (req, res) => {
+  const db = getDB();
+  const { fromRole, fromId, toRole, kind, group, studentId, teacherId, text } = req.body || {};
+  const body = String(text || '').trim();
+  if (!body) return res.status(400).json({ error: 'Xabar matnini yozing' });
+  const now = new Date().toISOString();
+
+  if (fromRole === 'student') {
+    const s = findStudent(db, fromId);
+    if (!s) return res.status(404).json({ error: "O'quvchi topilmadi" });
+    if (!['suggestion', 'complaint'].includes(kind)) return res.status(400).json({ error: "Taklifnoma turini tanlang" });
+    const n = {
+      id: uid('n'),
+      category: 'taklif',
+      kind,
+      fromRole: 'student',
+      fromId: s.id,
+      fromName: `${s.firstName} ${s.lastName}`,
+      group: s.group,
+      studentId: s.id,
+      toRole: 'admin',
+      toId: 'admin',
+      toName: 'Admin',
+      text: body,
+      read: false,
+      createdAt: now,
+    };
+    db.notifications.push(n);
+    save();
+    return res.json(n);
+  }
+
+  if (!['teacher', 'admin'].includes(fromRole)) return res.status(403).json({ error: "Bildirishnoma yozish huquqi yo'q" });
+  if (!NOTIF_KINDS.includes(kind)) return res.status(400).json({ error: "Bildirishnoma turi noto'g'ri" });
+
+  let fromName = 'Admin';
+  let teacher = null;
+  if (fromRole === 'teacher') {
+    teacher = findTeacher(db, fromId);
+    if (!teacher) return res.status(404).json({ error: 'Ustoz topilmadi' });
+    fromName = `${teacher.firstName} ${teacher.lastName}`;
+  }
+
+  const n = {
+    id: uid('n'),
+    category: 'notice',
+    kind,
+    fromRole,
+    fromId: fromRole === 'admin' ? 'admin' : fromId,
+    fromName,
+    group: '',
+    studentId: null,
+    text: body,
+    read: false,
+    createdAt: now,
+  };
+
+  if (toRole === 'admin') {
+    if (fromRole !== 'teacher') return res.status(400).json({ error: 'Adminga faqat ustoz yozadi' });
+    n.toRole = 'admin';
+    n.toId = 'admin';
+    n.toName = 'Admin';
+  } else if (toRole === 'student') {
+    const s = findStudent(db, studentId);
+    if (!s) return res.status(404).json({ error: "O'quvchi topilmadi" });
+    if (teacher && !teacherStudents(db, teacher).some((x) => x.id === s.id)) {
+      return res.status(403).json({ error: "Bu o'quvchi sizning sinfingizda emas" });
+    }
+    n.toRole = 'student';
+    n.toId = s.id;
+    n.toName = `${s.firstName} ${s.lastName}`;
+    n.group = s.group;
+    n.studentId = s.id;
+  } else if (toRole === 'teacher') {
+    if (fromRole !== 'admin') return res.status(400).json({ error: 'Ustozga faqat admin yozadi' });
+    const st = findTeacher(db, teacherId);
+    if (!st) return res.status(404).json({ error: 'Ustoz topilmadi' });
+    n.toRole = 'teacher';
+    n.toId = st.id;
+    n.toName = `${st.firstName} ${st.lastName}`;
+    n.group = group || '';
+  } else {
+    return res.status(400).json({ error: "Kimga yuborishni tanlang" });
+  }
+
+  db.notifications.push(n);
+  save();
+  res.json(n);
+});
+
+app.post('/api/notifications/read', (req, res) => {
+  const db = getDB();
+  const { role, id, tab, category } = req.body || {};
+  let changed = false;
+  for (const n of db.notifications || []) {
+    if (n.read) continue;
+    const match =
+      tab === 'admin'
+        ? category === 'taklif'
+          ? n.category === 'taklif'
+          : n.category !== 'taklif'
+        : n.toRole === role && n.toId === id;
+    if (match) {
+      n.read = true;
+      changed = true;
+    }
+  }
+  if (changed) save();
+  res.json({ ok: true });
+});
+
+/* ---------------- Umumiy chat ---------------- */
+app.get('/api/chat', (_req, res) => {
+  const db = getDB();
+  const list = [...(db.chat || [])]
+    .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''))
+    .slice(-200);
+  res.json(list);
+});
+app.post('/api/chat', (req, res) => {
+  const db = getDB();
+  const { role, authorId, text } = req.body || {};
+  const msg = String(text || '').trim();
+  if (!msg) return res.status(400).json({ error: 'Xabar yozing' });
+  let name = '';
+  if (role === 'admin') {
+    name = 'Admin';
+  } else if (role === 'teacher') {
+    const t = findTeacher(db, authorId);
+    if (!t) return res.status(404).json({ error: 'Ustoz topilmadi' });
+    name = `${t.firstName} ${t.lastName}`;
+  } else if (role === 'student') {
+    const s = findStudent(db, authorId);
+    if (!s) return res.status(404).json({ error: "O'quvchi topilmadi" });
+    name = `${s.firstName} ${s.lastName}`;
+  } else {
+    return res.status(400).json({ error: "Rol noto'g'ri" });
+  }
+  const item = {
+    id: uid('msg'),
+    role,
+    authorId: role === 'admin' ? 'admin' : authorId,
+    name,
+    text: msg.slice(0, 2000),
+    createdAt: new Date().toISOString(),
+  };
+  db.chat.push(item);
+  save();
+  res.json(item);
 });
 
 /* ---------------- Bellashuv (har kuni 18:00-18:10 ro'yxat, 10 savol) ---------------- */

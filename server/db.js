@@ -7,8 +7,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Render kabi serverlarda ma'lumotlarni doimiy diskka saqlash uchun DATA_DIR beriladi
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
-// Doimiy tashqi baza (masalan Neon Postgres). Berilsa, baza shu yerda saqlanadi.
-const DATABASE_URL = process.env.DATABASE_URL || '';
+// Doimiy tashqi baza (masalan Neon Postgres). Faqat serverda (Render) yoki USE_REMOTE_DB=1 bo'lsa ishlatiladi.
+// Lokal kompyuterda .env dagi DATABASE_URL ishlatilmaydi: ikki server bitta bazaga yozsa,
+// eski nusxa yangi ma'lumotni o'chirib yuboradi.
+const USE_REMOTE = process.env.USE_REMOTE_DB === '1' || Boolean(process.env.RENDER || process.env.RENDER_SERVICE_ID);
+export const DATABASE_URL = USE_REMOTE ? process.env.DATABASE_URL || '' : '';
+if (!USE_REMOTE && process.env.DATABASE_URL) console.log("Baza: .env dagi DATABASE_URL lokal rejimda ishlatilmaydi");
 let pool = null;
 let saveChain = Promise.resolve();
 
@@ -52,6 +56,8 @@ function seed() {
     chsbTests: [],
     chsbAttempts: [],
     classTeachers: {},
+    notifications: [],
+    chat: [],
     quizQuestions: [],
     contestAttempts: [],
     students,
@@ -90,11 +96,14 @@ function migrate(d) {
   d.settings.telegramGroups ??= {};
   d.settings.loginVideo ??= '';
   d.classTeachers ??= {};
+  d.notifications ??= [];
+  d.chat ??= [];
   d.quizQuestions ??= [];
   d.contestAttempts ??= [];
   // O'quvchi kichik guruhi: 1 yoki 2 (Matematika va Fizika uchun)
   for (const s of d.students || []) {
     if (s.subgroup !== 1 && s.subgroup !== 2) s.subgroup = 1;
+    s.parentPhone ??= '';
   }
   // Ustoz: fan, bir nechta sinf va kichik guruh
   for (const t of d.teachers || []) {

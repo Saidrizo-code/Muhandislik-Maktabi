@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import Layout from '../components/Layout.jsx';
 import FaceCapture from '../components/FaceCapture.jsx';
+import ChatPanel from '../components/Chat.jsx';
+import { TeacherNotifications } from '../components/Notifications.jsx';
 import { api } from '../lib/api.js';
 
 function useDashboard(userId) {
@@ -536,14 +538,264 @@ function ActivityTab({ user, data, reload }) {
   );
 }
 
+/* ---------------- Sinf nazorati (faqat sinf rahbarlarida) ---------------- */
+const TODAY_LABEL = {
+  keldi: { text: '✅ Erta keldi', cls: 'ok' },
+  kech_qoldi: { text: '⏰ Kech qoldi', cls: 'warn' },
+  ketdi: { text: '🚪 Ketdi', cls: 'info' },
+  marked: { text: '📷 Davomat', cls: 'info' },
+  absent: { text: '❌ Kelmadi', cls: 'bad' },
+};
+
+function ClassControlPage({ user }) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [groupIdx, setGroupIdx] = useState(0);
+  const [date, setDate] = useState('');
+
+  const load = useCallback(() => {
+    api(`/teachers/${user.id}/class${date ? `?date=${date}` : ''}`).then(setData).catch((e) => setError(e.message));
+  }, [user.id, date]);
+  useEffect(load, [load]);
+
+  if (error) return <div className="alert error">{error}</div>;
+  if (!data) return <div className="muted">Yuklanmoqda...</div>;
+
+  if (!data.classes?.length) {
+    return (
+      <>
+        <div className="page-head"><div><h1>Sinf nazorati</h1></div></div>
+        <div className="card"><h2>Sinf rahbari emas</h2><p>Bu bo'lim faqat sinf rahbarlarida ko'rinadi.</p></div>
+      </>
+    );
+  }
+
+  const cls = data.classes[Math.min(groupIdx, data.classes.length - 1)];
+  const t = cls.today;
+  let lastLetter = '';
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Sinf nazorati</h1>
+          <p className="muted">Sinf rahbari paneli. O'quvchilar familiyasining bosh harfi bo'yicha tartiblangan.</p>
+        </div>
+        <input type="date" value={date || data.date || ''} onChange={(e) => setDate(e.target.value)} style={{ maxWidth: 180 }} />
+      </div>
+      {data.classes.length > 1 && (
+        <div className="tabs inline">
+          {data.classes.map((c, i) => (
+            <button key={c.group} className={i === groupIdx ? 'active' : ''} onClick={() => setGroupIdx(i)}>{c.group}</button>
+          ))}
+        </div>
+      )}
+      <div className="stat-grid">
+        <div className="stat-card blue"><div className="stat-icon">👥</div><div className="stat-value">{t.total}</div><div className="stat-label">{cls.group} o'quvchilari</div></div>
+        <div className="stat-card green"><div className="stat-icon">✅</div><div className="stat-value">{t.early.length}</div><div className="stat-label">Erta keldi (04:00–09:00)</div></div>
+        <div className="stat-card gold"><div className="stat-icon">⏰</div><div className="stat-value">{t.late.length}</div><div className="stat-label">Kech qoldi (09:00–12:15)</div></div>
+        <div className="stat-card red"><div className="stat-icon">❌</div><div className="stat-value">{t.absent.length}</div><div className="stat-label">Kelmadi</div></div>
+      </div>
+      <div className="card" style={{ marginBottom: 14 }}>
+        <h2>Kunlik davomat — {cls.date}</h2>
+        <div className="small">✅ Erta kelganlar: {t.early.length ? t.early.map((x) => `${x.name} (${x.time})`).join(', ') : '—'}</div>
+        <div className="small">⏰ Kech qolganlar: {t.late.length ? t.late.map((x) => `${x.name} (${x.time})`).join(', ') : '—'}</div>
+        <div className="small">🚪 Ketganlar: {t.left.length ? t.left.map((x) => `${x.name} (${x.time})`).join(', ') : '—'}</div>
+        <div className="small"><b>❌ Kelmaganlar: {t.absent.length ? t.absent.join(', ') : '—'}</b></div>
+      </div>
+      <div className="card table-card">
+        <h2>O'quvchilar ro'yxati — {cls.group} ({cls.students.length})</h2>
+        <table className="table">
+          <thead>
+            <tr><th>Familiya Ism</th><th>Ota-ona telefoni</th><th>Uy ishi</th><th>CHSB</th><th>Bugun</th><th>🪙</th></tr>
+          </thead>
+          <tbody>
+            {cls.students.map((s) => {
+              const letter = (s.lastName || '?').charAt(0).toUpperCase();
+              const showLetter = letter !== lastLetter;
+              lastLetter = letter;
+              const st = TODAY_LABEL[s.todayStatus] || TODAY_LABEL.marked;
+              return (
+                <Fragment key={s.id}>
+                  {showLetter && <tr className="letter-row"><td colSpan={6}>{letter}</td></tr>}
+                  <tr>
+                    <td><b>{s.lastName} {s.firstName}</b>{s.subgroup === 2 && <> <span className="tag">2-guruh</span></>}</td>
+                    <td>{s.parentPhone ? <a href={`tel:${s.parentPhone.replace(/\s+/g, '')}`}>{s.parentPhone}</a> : <span className="muted">—</span>}</td>
+                    <td><b>{s.homeworkDone}/{s.homeworkTotal}</b>{s.homeworkTotal > s.homeworkDone && <> <span className="badge warn">bajarilmagan</span></>}</td>
+                    <td>
+                      {s.chsbCount === 0 ? <span className="muted">—</span> : (
+                        <>
+                          <b className={s.chsbAvg < 60 ? 'zero-text' : ''}>{s.chsbAvg}%</b>{' '}
+                          <span className="muted small">({s.chsbCount} test)</span>
+                          {s.chsbLast[0] && <div className="muted small">{s.chsbLast[0].title}: {s.chsbLast[0].correct}/{s.chsbLast[0].total}</div>}
+                        </>
+                      )}
+                    </td>
+                    <td><span className={`badge ${st.cls}`}>{st.text}</span>{s.todayTime && <span className="muted small"> {s.todayTime}</span>}</td>
+                    <td>{s.coins}</td>
+                  </tr>
+                </Fragment>
+              );
+            })}
+            {cls.students.length === 0 && <tr><td colSpan={6} className="muted">Bu sinfda o'quvchi yo'q.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/* ---------------- BSB / CHSB natijalari (ustoz qo'shadi) ---------------- */
+function TeacherResultsPage({ user, data }) {
+  const [kind, setKind] = useState('bsb');
+  const [meta, setMeta] = useState({ subjects: [] });
+  const [group, setGroup] = useState('');
+  const [studentId, setStudentId] = useState('');
+  const [subject, setSubject] = useState('');
+  const [score, setScore] = useState('');
+  const [date, setDate] = useState('');
+  const [list, setList] = useState([]);
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { api('/meta').then(setMeta).catch(() => {}); }, []);
+
+  const students = data?.students || [];
+  const studentGroups = [...new Set(students.map((s) => s.group).filter(Boolean))];
+  const activeGroup = studentGroups.includes(group) ? group : (studentGroups[0] || '');
+  const groupStudents = students.filter((s) => s.group === activeGroup);
+
+  const load = useCallback(() => {
+    api(`/${kind}-results${activeGroup ? '?group=' + encodeURIComponent(activeGroup) : ''}`).then(setList).catch((e) => setError(e.message));
+  }, [kind, activeGroup]);
+  useEffect(load, [load]);
+
+  const add = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMsg('');
+    if (!studentId) return setError("O'quvchini tanlang");
+    if (score === '') return setError('Ballni kiriting');
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('studentId', studentId);
+      fd.append('subject', subject || data?.subject || '');
+      fd.append('score', score);
+      fd.append('date', date);
+      const res = await api(`/${kind}-results`, { method: 'POST', body: fd });
+      setMsg(`Natija qo'shildi: ${res.score} ball = +${res.coinsAwarded} tanga`);
+      setScore('');
+      setDate('');
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id) => {
+    if (!confirm("Natijani o'chirasizmi? Tangalar ham qaytarib olinadi.")) return;
+    await api(`/${kind}-results/${id}`, { method: 'DELETE' });
+    load();
+  };
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>BSB / CHSB natijalari</h1>
+          <p className="muted">Natijalarni ustozlar qo'shadi. 1 ball = 1 tanga. Admin faqat natijalarni ko'radi.</p>
+        </div>
+      </div>
+      <div className="tabs inline">
+        <button className={kind === 'bsb' ? 'active' : ''} onClick={() => { setKind('bsb'); setSubject(''); }}>BSB</button>
+        <button className={kind === 'chsb' ? 'active' : ''} onClick={() => { setKind('chsb'); setSubject(''); }}>CHSB</button>
+      </div>
+      <div className="card">
+        <h2>Yangi natija qo'shish</h2>
+        <form className="form grid-form" onSubmit={add}>
+          <label>Sinf
+            <select value={activeGroup} onChange={(e) => { setGroup(e.target.value); setStudentId(''); }}>
+              <option value="">Tanlang...</option>
+              {studentGroups.map((g) => <option key={g} value={g}>{g}</option>)}
+            </select>
+          </label>
+          <label>O'quvchi
+            <select value={studentId} onChange={(e) => setStudentId(e.target.value)}>
+              <option value="">Tanlang...</option>
+              {groupStudents.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </label>
+          <label>Fan
+            <input list="teacher-subjects" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder={data?.subject || 'Matematika'} />
+            <datalist id="teacher-subjects">
+              {(meta.subjects || []).map((s) => <option key={s} value={s} />)}
+            </datalist>
+          </label>
+          <label>Ball (0–100)
+            <input type="number" min="0" max="100" value={score} onChange={(e) => setScore(e.target.value)} />
+          </label>
+          <label>Sana
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          {error && <div className="alert error span-2">{error}</div>}
+          {msg && <div className="alert ok span-2">{msg}</div>}
+          <div className="span-2"><button className="btn primary" disabled={busy}>{busy ? 'Saqlanmoqda...' : "Natijani qo'shish"}</button></div>
+        </form>
+      </div>
+      <div className="card table-card">
+        <h2>{kind.toUpperCase()} natijalari — {activeGroup || '—'}</h2>
+        <table className="table">
+          <thead><tr><th>Sana</th><th>O'quvchi</th><th>Guruh</th><th>Fan</th><th>Ball</th><th>Tanga</th><th></th></tr></thead>
+          <tbody>
+            {list.map((r) => (
+              <tr key={r.id}>
+                <td>{r.date}</td>
+                <td><b>{r.studentName}</b></td>
+                <td>{r.group}</td>
+                <td>{r.subject}</td>
+                <td className={r.score === 0 ? 'zero-text' : ''}><b>{r.score}</b></td>
+                <td><span className={r.score > 0 ? 'coin-pill' : 'coin-pill zero'}>🪙 {r.score}</span></td>
+                <td><button className="btn danger small" onClick={() => remove(r.id)}>O'chirish</button></td>
+              </tr>
+            ))}
+            {list.length === 0 && <tr><td colSpan={7} className="muted">Natijalar yo'q</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export default function TeacherApp({ session, onLogout }) {
   const user = session.user;
   const { data, error, reload } = useDashboard(user.id);
+  const [unread, setUnread] = useState(0);
+
+  useEffect(() => {
+    const loadUnread = () => {
+      api(`/notifications?role=teacher&id=${encodeURIComponent(user.id)}`)
+        .then((d) => setUnread(d.unread || 0))
+        .catch(() => {});
+    };
+    loadUnread();
+    const t = setInterval(loadUnread, 15000);
+    return () => clearInterval(t);
+  }, [user.id]);
+
+  const isClassTeacher = (data?.classTeacherGroups || []).length > 0;
   const nav = [
     { to: '/teacher', label: 'Uy ishlari', icon: '📚', end: true },
     { to: '/teacher/attendance', label: 'Davomat', icon: '📷' },
     { to: '/teacher/unchecked', label: 'Tekshirilmagan', icon: '📝', badge: data?.unchecked?.length || 0 },
     { to: '/teacher/notdone', label: 'Uy ishi bajarilmadi', icon: '⚠️', badge: data?.notDone?.length || 0 },
+    { to: '/teacher/results', label: 'BSB / CHSB natijalari', icon: '🎯' },
+    ...(isClassTeacher ? [{ to: '/teacher/class-control', label: 'Sinf nazorati', icon: '🏫' }] : []),
+    { to: '/teacher/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
+    { to: '/teacher/chat', label: 'Umumiy chat', icon: '💬' },
     { to: '/teacher/activity', label: 'Faollar jadvali', icon: '🏆' },
   ];
   return (
@@ -554,6 +806,10 @@ export default function TeacherApp({ session, onLogout }) {
         <Route path="attendance" element={<AttendanceTab user={user} />} />
         <Route path="unchecked" element={<UncheckedTab data={data} reload={reload} />} />
         <Route path="notdone" element={<NotDoneTab data={data} />} />
+        <Route path="results" element={<TeacherResultsPage user={user} data={data} />} />
+        <Route path="class-control" element={<ClassControlPage user={user} />} />
+        <Route path="notifications" element={<TeacherNotifications user={user} students={data?.students || []} groups={data?.groups || []} />} />
+        <Route path="chat" element={<ChatPanel role="teacher" user={user} />} />
         <Route path="activity" element={<ActivityTab user={user} data={data} reload={reload} />} />
       </Routes>
     </Layout>

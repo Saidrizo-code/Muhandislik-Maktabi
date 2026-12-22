@@ -3,10 +3,12 @@ import { Route, Routes } from 'react-router-dom';
 import Layout from '../components/Layout.jsx';
 import FaceCapture from '../components/FaceCapture.jsx';
 import PhotoCapture from '../components/PhotoCapture.jsx';
+import ChatPanel from '../components/Chat.jsx';
+import { NotificationItem, isRedNotification } from '../components/Notifications.jsx';
 import { api } from '../lib/api.js';
 
 const QUARTERS = [1, 2, 3, 4];
-const EMPTY_STUDENT = { firstName: '', lastName: '', login: '', password: '', group: '', subgroup: 1, missedDays: 0, grades: {}, coins: 0 };
+const EMPTY_STUDENT = { firstName: '', lastName: '', login: '', password: '', group: '', subgroup: 1, parentPhone: '', missedDays: 0, grades: {}, coins: 0 };
 const EMPTY_TEACHER = { firstName: '', lastName: '', login: '', password: '', subject: '', groups: [], subgroup: 1 };
 const DEFAULT_SPLIT = ['Matematika', 'Fizika'];
 
@@ -92,7 +94,7 @@ function StudentsPage({ meta }) {
       <div className="card table-card">
         <table className="table">
           <thead>
-            <tr><th>Ism familiya</th><th>Guruh</th><th>Kichik guruh</th><th>Login</th><th>Parol</th><th>Kechikkan kun</th><th>Baholar (1-4)</th><th>🪙</th><th>Face ID</th><th></th></tr>
+            <tr><th>Ism familiya</th><th>Guruh</th><th>Kichik guruh</th><th>Ota-ona tel</th><th>Login</th><th>Parol</th><th>Kechikkan kun</th><th>Baholar (1-4)</th><th>🪙</th><th>Face ID</th><th></th></tr>
           </thead>
           <tbody>
             {list.map((s) => (
@@ -100,6 +102,7 @@ function StudentsPage({ meta }) {
                 <td><b>{s.firstName} {s.lastName}</b></td>
                 <td>{s.group}</td>
                 <td>{s.subgroup || 1}-guruh</td>
+                <td>{s.parentPhone || '—'}</td>
                 <td><code>{s.login}</code></td>
                 <td><code>{s.password || '(yashirin)'}</code></td>
                 <td>{s.missedDays}</td>
@@ -115,7 +118,7 @@ function StudentsPage({ meta }) {
                 </td>
               </tr>
             ))}
-            {list.length === 0 && <tr><td colSpan={10} className="muted">O'quvchilar yo'q</td></tr>}
+            {list.length === 0 && <tr><td colSpan={11} className="muted">O'quvchilar yo'q</td></tr>}
           </tbody>
         </table>
       </div>
@@ -136,6 +139,7 @@ function StudentsPage({ meta }) {
                 <option value={2}>2-guruh</option>
               </select>
             </label>
+            <label>Ota-ona telefoni<input value={form.parentPhone || ''} onChange={(e) => setForm({ ...form, parentPhone: e.target.value })} placeholder="+998 90 123 45 67" /></label>
             <label>Login<input value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} placeholder="Masalan: 7.01-05" /></label>
             <label>Parol<input value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={form.id ? 'O\'zgartirmaslik uchun bo\'sh qoldiring' : 'Parol'} /></label>
             <label>Kechikkan kunlar soni<input type="number" value={form.missedDays} onChange={(e) => setForm({ ...form, missedDays: e.target.value })} /></label>
@@ -966,29 +970,8 @@ function ResultsPage({ kind }) {
       <div className="page-head">
         <div>
           <h1>{label} natijalari</h1>
-          <p className="muted">{label} bali qo'shiladi: 1 ball = 1 tanga (avtomatik hisoblanadi).</p>
+          <p className="muted">{label} bali: 1 ball = 1 tanga. Natijalarni ustozlar qo'shadi, admin faqat natijalarni ko'radi.</p>
         </div>
-      </div>
-      <div className="card">
-        <h2>Natija qo'shish</h2>
-        <form className="form grid-form" onSubmit={add}>
-          <label>O'quvchi
-            <select value={form.studentId} onChange={(e) => setForm({ ...form, studentId: e.target.value })}>
-              <option value="">Tanlang...</option>
-              {students.map((s) => <option key={s.id} value={s.id}>{s.firstName} {s.lastName} ({s.group})</option>)}
-            </select>
-          </label>
-          <label>Fan<input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="Matematika" /></label>
-          <label>Ball (0–100)<input type="number" min="0" max="100" value={form.score} onChange={(e) => setForm({ ...form, score: e.target.value })} /></label>
-          <label>Sana<input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></label>
-          <div className="span-2">
-            <div className="muted small" style={{ marginBottom: 6 }}>Rasm (kameradan olish yoki yuklash)</div>
-            <PhotoCapture onPhoto={setPhoto} label="Kameradan rasm olish" />
-          </div>
-          {error && <div className="alert error span-2">{error}</div>}
-          {msg && <div className="alert ok span-2">{msg}</div>}
-          <div className="span-2"><button className="btn primary">Qo'shish</button></div>
-        </form>
       </div>
       <div className="card table-card">
         <table className="table">
@@ -1190,6 +1173,148 @@ function ContestAdminPage({ meta }) {
   );
 }
 
+/* ---------------- Bildirishnomalar (admin) ---------------- */
+function AdminNotificationsPage({ meta }) {
+  const [tab, setTab] = useState('notice');
+  const [data, setData] = useState({ list: [], unread: 0 });
+  const [students, setStudents] = useState([]);
+  const [teachers, setTeachers] = useState([]);
+  const [toRole, setToRole] = useState('student');
+  const [group, setGroup] = useState(meta.groups[0] || '');
+  const [studentId, setStudentId] = useState('');
+  const [teacherId, setTeacherId] = useState('');
+  const [kind, setKind] = useState('info');
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    api(`/notifications?tab=admin&category=${tab}`).then(setData).catch((e) => setError(e.message));
+  }, [tab]);
+
+  useEffect(() => {
+    api('/students').then(setStudents).catch(() => {});
+    api('/teachers').then(setTeachers).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    api('/notifications/read', { method: 'POST', body: { tab: 'admin', category: tab } })
+      .catch(() => {})
+      .finally(load);
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [tab, load]);
+
+  const activeGroup = meta.groups.includes(group) ? group : (meta.groups[0] || '');
+  const groupStudents = students.filter((s) => s.group === activeGroup);
+
+  const send = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMsg('');
+    if (!text.trim()) return setError('Xabar matnini yozing');
+    if (toRole === 'student' && !studentId) return setError("Avval sinfni, keyin o'quvchini tanlang");
+    if (toRole === 'teacher' && !teacherId) return setError("Ustozni tanlang");
+    setBusy(true);
+    try {
+      await api('/notifications', {
+        method: 'POST',
+        body: {
+          fromRole: 'admin',
+          fromId: 'admin',
+          toRole,
+          kind,
+          group: toRole === 'student' ? activeGroup : '',
+          studentId: toRole === 'student' ? studentId : '',
+          teacherId: toRole === 'teacher' ? teacherId : '',
+          text,
+        },
+      });
+      setText('');
+      setStudentId('');
+      setTeacherId('');
+      setMsg('Bildirishnoma yuborildi.');
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Bildirishnomalar</h1>
+          <p className="muted">Bildirishnomalar (ustoz va admin yozadi) va o'quvchilardan kelgan taklifnomalar. Ogohlantirish, shikoyat va shikoyatli taklifnoma qizil rangda ko'rinadi.</p>
+        </div>
+      </div>
+      <div className="tabs inline">
+        <button className={tab === 'notice' ? 'active' : ''} onClick={() => setTab('notice')}>Bildirishnomalar</button>
+        <button className={tab === 'taklif' ? 'active' : ''} onClick={() => setTab('taklif')}>Taklifnomalar</button>
+      </div>
+      {tab === 'notice' && (
+        <div className="card">
+          <h2>Bildirishnoma yozish</h2>
+          <form className="form grid-form" onSubmit={send}>
+            <label>Kimga
+              <select value={toRole} onChange={(e) => { setToRole(e.target.value); setStudentId(''); setTeacherId(''); }}>
+                <option value="student">O'quvchi</option>
+                <option value="teacher">Ustoz</option>
+              </select>
+            </label>
+            <label>Turi
+              <select value={kind} onChange={(e) => setKind(e.target.value)}>
+                <option value="info">Oddiy</option>
+                <option value="warning">Ogohlantirish</option>
+                <option value="complaint">Shikoyat</option>
+              </select>
+            </label>
+            {toRole === 'student' ? (
+              <>
+                <label>Sinf
+                  <select value={activeGroup} onChange={(e) => { setGroup(e.target.value); setStudentId(''); }}>
+                    {meta.groups.map((g) => <option key={g} value={g}>{g}</option>)}
+                  </select>
+                </label>
+                <label>O'quvchi
+                  <select value={studentId} onChange={(e) => setStudentId(e.target.value)}>
+                    <option value="">Tanlang...</option>
+                    {groupStudents.map((s) => <option key={s.id} value={s.id}>{s.lastName} {s.firstName}</option>)}
+                  </select>
+                </label>
+              </>
+            ) : (
+              <label>Ustoz
+                <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)}>
+                  <option value="">Tanlang...</option>
+                  {teachers.map((t) => <option key={t.id} value={t.id}>{t.lastName} {t.firstName} ({t.subject || 'ustoz'})</option>)}
+                </select>
+              </label>
+            )}
+            <label className="span-2">Xabar
+              <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Xabar matnini yozing..." />
+            </label>
+            {error && <div className="alert error span-2">{error}</div>}
+            {msg && <div className="alert ok span-2">{msg}</div>}
+            <div className="span-2"><button className="btn primary" disabled={busy}>Yuborish</button></div>
+          </form>
+        </div>
+      )}
+      <h2 style={{ marginTop: 18 }}>{tab === 'taklif' ? 'Taklifnomalar' : 'Bildirishnomalar'} ({data.list.length})</h2>
+      {data.list.length === 0 ? (
+        <div className="empty">{tab === 'taklif' ? "Hozircha taklifnoma yo'q." : "Hozircha bildirishnoma yo'q."}</div>
+      ) : (
+        <div className="item-list">
+          {data.list.map((n) => <NotificationItem key={n.id} n={n} />)}
+        </div>
+      )}
+    </>
+  );
+}
+
 /* ---------------- Sozlamalar ---------------- */
 function SettingsPage({ meta }) {
   const [s, setS] = useState(null);
@@ -1284,7 +1409,18 @@ function SettingsPage({ meta }) {
 
 export default function AdminApp({ session, onLogout }) {
   const [meta, setMeta] = useState({ groups: [], subjects: [] });
+  const [unread, setUnread] = useState(0);
   useEffect(() => { api('/meta').then(setMeta); }, []);
+  useEffect(() => {
+    const loadUnread = () => {
+      api('/notifications?tab=admin')
+        .then((d) => setUnread(d.unread || 0))
+        .catch(() => {});
+    };
+    loadUnread();
+    const t = setInterval(loadUnread, 15000);
+    return () => clearInterval(t);
+  }, []);
   const nav = [
     { to: '/admin', label: "O'quvchilar", icon: '👨‍🎓', end: true },
     { to: '/admin/teachers', label: 'Ustozlar', icon: '👩‍🏫' },
@@ -1294,6 +1430,8 @@ export default function AdminApp({ session, onLogout }) {
     { to: '/admin/bsb', label: 'BSB natijalari', icon: '🎯' },
     { to: '/admin/chsb', label: 'CHSB natijalari', icon: '🧪' },
     { to: '/admin/chsb-tests', label: 'CHSB testlar', icon: '📝' },
+    { to: '/admin/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
+    { to: '/admin/chat', label: 'Umumiy chat', icon: '💬' },
     { to: '/admin/mocks', label: 'Mocklar', icon: '📝' },
     { to: '/admin/prep', label: 'BSB / CHSB', icon: '📘' },
     { to: '/admin/activity', label: 'Faollar jadvali', icon: '🏆' },
@@ -1311,6 +1449,8 @@ export default function AdminApp({ session, onLogout }) {
         <Route path="bsb" element={<ResultsPage kind="bsb" />} />
         <Route path="chsb" element={<ResultsPage kind="chsb" />} />
         <Route path="chsb-tests" element={<ChsbTestsAdminPage meta={meta} />} />
+        <Route path="notifications" element={<AdminNotificationsPage meta={meta} />} />
+        <Route path="chat" element={<ChatPanel role="admin" user={user} />} />
         <Route path="mocks" element={<MocksPage meta={meta} />} />
         <Route path="prep" element={<PrepAdminPage />} />
         <Route path="activity" element={<ActivityAdminPage />} />
