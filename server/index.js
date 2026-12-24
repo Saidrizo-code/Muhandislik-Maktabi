@@ -85,6 +85,7 @@ function isPastDeadline(hw) {
 
 function homeworkState(s, sub, hw) {
   if (sub) return sub.status; // ai_checked | accepted | not_done
+  if (hw.uploadRequired === false) return 'manual'; // o'quvchi yuklamaydi, ustoz o'zi baholaydi
   if (isPastDeadline(hw)) return 'not_done';
   return 'pending';
 }
@@ -278,6 +279,7 @@ app.post('/api/homework/:id/submit', upload.fields([{ name: 'file', maxCount: 1 
   const s = findStudent(db, req.body.studentId);
   if (!hw || !s) return res.status(404).json({ error: 'Uy ishi yoki o\'quvchi topilmadi' });
   if (!studentSeesHomework(s, hw)) return res.status(403).json({ error: "Bu uy ishi sizning guruhingizga tegishli emas" });
+  if (hw.uploadRequired === false) return res.status(400).json({ error: "Bu uy ishini yuklash shart emas. O'qituvchi o'zi baholaydi." });
 
   const file = req.files?.photo?.[0] || req.files?.file?.[0] || null;
   let text = String(req.body.text || '').trim();
@@ -329,8 +331,9 @@ app.get('/api/teachers/:id/dashboard', (req, res) => {
   const tGroups = teacherGroups(t);
   const tSplit = teacherIsSplit(t);
   const tSub = tSplit ? (Number(t.subgroup) === 2 ? 2 : 1) : null;
+  // Ustoz faqat o'zi qo'ygan uy ishlarini ko'radi
   const hws = db.homeworks
-    .filter((h) => tGroups.includes(h.group) && (!tSplit || Number(h.subgroup || 0) === tSub))
+    .filter((h) => h.teacherId === t.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const hwIds = new Set(hws.map((h) => h.id));
   const subs = db.submissions.filter((x) => hwIds.has(x.homeworkId));
@@ -359,7 +362,7 @@ app.get('/api/teachers/:id/dashboard', (req, res) => {
   // Muddati o'tgan, o'quvchi yuklamagan uy ishlari
   const missing = [];
   for (const hw of hws) {
-    if (!isPastDeadline(hw)) continue;
+    if (!isPastDeadline(hw) || hw.uploadRequired === false) continue;
     for (const st of students) {
       const has = subs.some((x) => x.homeworkId === hw.id && x.studentId === st.id && x.status !== 'not_done');
       if (!has) {
@@ -393,6 +396,26 @@ app.get('/api/teachers/:id/dashboard', (req, res) => {
       studentsCount: students.filter((s) => s.group === h.group && (!h.subgroup || Number(s.subgroup || 1) === Number(h.subgroup))).length,
     })),
     unchecked,
+    // O'quvchi yuklamaydigan uy ishlari: ustoz o'zi ball beradi
+    manualHomeworks: hws
+      .filter((h) => h.uploadRequired === false)
+      .map((h) => ({
+        ...h,
+        grades: students
+          .filter((st) => st.group === h.group && (!h.subgroup || Number(st.subgroup || 1) === Number(h.subgroup)))
+          .map((st) => {
+            const sub = db.submissions
+              .filter((x) => x.homeworkId === h.id && x.studentId === st.id)
+              .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))[0];
+            return {
+              studentId: st.id,
+              name: `${st.firstName} ${st.lastName}`,
+              coins: sub && sub.coins != null ? sub.coins : null,
+              comment: sub?.teacherComment || '',
+              checkedAt: sub?.teacherCheckedAt || '',
+            };
+          }),
+      })),
     notDone: [...notDoneSubs.map((n) => ({ ...n, deadline: hws.find((h) => h.id === n.homeworkId)?.deadline || '' })), ...missing],
     students: students.map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`, group: s.group, coins: s.coins || 0 })),
     allStudents: [...db.students]
@@ -405,7 +428,7 @@ app.post('/api/teachers/:id/homework', (req, res) => {
   const db = getDB();
   const t = findTeacher(db, req.params.id);
   if (!t) return res.status(404).json({ error: 'Ustoz topilmadi' });
-  const { title, subject, description, deadline, group } = req.body || {};
+  const { title, subject, description, deadline, group, uploadRequired } = req.body || {};
   if (!title || !description) return res.status(400).json({ error: 'Nom va shartni kiriting' });
   const tGroups = teacherGroups(t);
   const hwGroup = group && tGroups.includes(group) ? group : tGroups[0];
@@ -419,6 +442,7 @@ app.post('/api/teachers/:id/homework', (req, res) => {
     subject: subject || t.subject || '',
     description,
     deadline: deadline || '',
+    uploadRequired: uploadRequired !== false,
     createdAt: new Date().toISOString(),
   };
   db.homeworks.push(hw);
@@ -444,11 +468,52 @@ app.put('/api/submissions/:id/check', (req, res) => {
   sub.teacherCheckedAt = new Date().toISOString();
   // Uy ishi uchun tanga: ustoz beradi, 0 dan 10 gacha
   const c = Math.max(0, Math.min(10, Math.round(Number(coins) || 0)));
+  const prev = Number(sub.coins) || 0;
   sub.coins = c;
-  if (c > 0) {
+  if (c !== prev) {
     const st = findStudent(db, sub.studentId);
-    if (st) addCoins(db, st, c, 'Uy ishi uchun ustoz tangasi');
+    if (st) addCoins(db, st, c - prev, 'Uy ishi uchun ustoz tangasi');
   }
+  save();
+  res.json(sub);
+});
+
+// O'quvchi yuklamaydigan uy ishi uchun ustoz o'zi ball beradi (0 dan 10 gacha)
+app.put('/api/homework/:id/grade', (req, res) => {
+  const db = getDB();
+  const hw = db.homeworks.find((h) => h.id === req.params.id);
+  if (!hw) return res.status(404).json({ error: 'Uy ishi topilmadi' });
+  if (hw.uploadRequired !== false) return res.status(400).json({ error: 'Bu uy ishini o\'quvchi yuklaydi' });
+  const { studentId, coins, comment } = req.body || {};
+  const st = findStudent(db, studentId);
+  if (!st) return res.status(404).json({ error: "O'quvchi topilmadi" });
+  const c = Math.max(0, Math.min(10, Math.round(Number(coins) || 0)));
+  const now = new Date().toISOString();
+  let sub = db.submissions
+    .filter((x) => x.homeworkId === hw.id && x.studentId === st.id)
+    .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))[0];
+  if (!sub) {
+    sub = {
+      id: uid('sub'),
+      homeworkId: hw.id,
+      studentId: st.id,
+      group: st.group,
+      text: '',
+      fileName: '',
+      fileUrl: '',
+      aiResult: null,
+      status: 'accepted',
+      submittedAt: now,
+      teacherComment: '',
+    };
+    db.submissions.push(sub);
+  }
+  sub.status = 'accepted';
+  sub.teacherComment = comment || '';
+  sub.teacherCheckedAt = now;
+  const prev = Number(sub.coins) || 0;
+  sub.coins = c;
+  if (c !== prev) addCoins(db, st, c - prev, 'Uy ishi uchun ustoz tangasi');
   save();
   res.json(sub);
 });

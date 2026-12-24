@@ -13,6 +13,7 @@ const STATE_LABEL = {
   ai_checked: { text: 'AI tekshirdi — ustoz kutilmoqda', cls: 'info' },
   accepted: { text: 'Qabul qilindi', cls: 'ok' },
   not_done: { text: 'Bajarilmadi', cls: 'bad' },
+  manual: { text: "O'qituvchi baholaydi", cls: 'info' },
 };
 
 const QUARTERS = [1, 2, 3, 4];
@@ -459,7 +460,8 @@ function HomeworkPage({ user }) {
       <div className="item-list">
         {list?.map((hw) => {
           const sub = hw.submission;
-          const canSubmit = hw.state !== 'accepted';
+          const manual = hw.uploadRequired === false;
+          const canSubmit = !manual && hw.state !== 'accepted';
           return (
             <div className="card item" key={hw.id}>
               <div className="item-head">
@@ -475,19 +477,27 @@ function HomeworkPage({ user }) {
               </div>
               <p className="item-desc pre-line">{hw.description}</p>
 
+              {manual && !sub && (
+                <div className="muted small">Bu uy ishi yuklanmaydi. O'qituvchi o'zi baholaydi.</div>
+              )}
+
               {sub && (
                 <div className="ai-box">
-                  <div className="ai-head">
-                    <span className="ai-title">🤖 Gemini AI xulosasi</span>
-                    <span className={`score ${sub.aiResult.correct ? 'ok' : 'bad'}`}>{sub.aiResult.score} ball</span>
-                  </div>
-                  <p>{sub.aiResult.feedback}</p>
-                  {sub.aiResult.mistakes?.length > 0 && (
+                  {sub.aiResult && (
                     <>
-                      <div className="ai-sub">Xatolar:</div>
-                      <ul className="mistakes">
-                        {sub.aiResult.mistakes.map((m, i) => <li key={i}>{m}</li>)}
-                      </ul>
+                      <div className="ai-head">
+                        <span className="ai-title">🤖 Gemini AI xulosasi</span>
+                        <span className={`score ${sub.aiResult.correct ? 'ok' : 'bad'}`}>{sub.aiResult.score} ball</span>
+                      </div>
+                      <p>{sub.aiResult.feedback}</p>
+                      {sub.aiResult.mistakes?.length > 0 && (
+                        <>
+                          <div className="ai-sub">Xatolar:</div>
+                          <ul className="mistakes">
+                            {sub.aiResult.mistakes.map((m, i) => <li key={i}>{m}</li>)}
+                          </ul>
+                        </>
+                      )}
                     </>
                   )}
                   {sub.teacherComment && <div className="teacher-comment">Ustoz izohi: {sub.teacherComment}</div>}
@@ -496,10 +506,12 @@ function HomeworkPage({ user }) {
                       Ustoz tangasi: {sub.coins > 0 ? `+${sub.coins} 🪙` : '0 🪙'}
                     </div>
                   )}
-                  <div className="muted small">
-                    Yuborilgan: {new Date(sub.submittedAt).toLocaleString('uz-UZ')}
-                    {sub.fileName ? ` • Fayl: ${sub.fileName}` : ''}
-                  </div>
+                  {!manual && (
+                    <div className="muted small">
+                      Yuborilgan: {new Date(sub.submittedAt).toLocaleString('uz-UZ')}
+                      {sub.fileName ? ` • Fayl: ${sub.fileName}` : ''}
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -19,7 +19,7 @@ function useDashboard(userId) {
 /* ---------------- Uy ishlari (guruhlar bo'yicha) ---------------- */
 function HomeworkTab({ user, data, reload }) {
   const [selected, setSelected] = useState('');
-  const [form, setForm] = useState({ title: '', subject: '', description: '', deadline: '' });
+  const [form, setForm] = useState({ title: '', subject: '', description: '', deadline: '', uploadRequired: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
@@ -40,8 +40,12 @@ function HomeworkTab({ user, data, reload }) {
         method: 'POST',
         body: { ...form, subject: form.subject || data.subject, group: active },
       });
-      setForm({ title: '', subject: '', description: '', deadline: '' });
-      setMsg('Uy ishi qo\'yildi va guruh o\'quvchilariga ko\'rindi.');
+      setMsg(
+        form.uploadRequired
+          ? "Uy ishi qo'yildi va guruh o'quvchilariga ko'rindi."
+          : "Uy ishi qo'yildi. O'quvchilar uni yuklamaydi, ballni siz berasiz."
+      );
+      setForm({ title: '', subject: '', description: '', deadline: '', uploadRequired: form.uploadRequired });
       reload();
     } catch (err) {
       setError(err.message);
@@ -104,6 +108,30 @@ function HomeworkTab({ user, data, reload }) {
                 Uy ishi sharti (AI shu shart bilan solishtiradi)
                 <textarea rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Vazifa shartini batafsil yozing..." />
               </label>
+              <div className="span-2">
+                <div className="muted small" style={{ marginBottom: 6 }}>O'quvchi bu uy ishini yuklaydimi?</div>
+                <div className="tabs inline">
+                  <button
+                    type="button"
+                    className={form.uploadRequired ? 'active' : ''}
+                    onClick={() => setForm({ ...form, uploadRequired: true })}
+                  >
+                    Yuklanadi
+                  </button>
+                  <button
+                    type="button"
+                    className={!form.uploadRequired ? 'active' : ''}
+                    onClick={() => setForm({ ...form, uploadRequired: false })}
+                  >
+                    Yuklanmaydi
+                  </button>
+                </div>
+                <div className="muted small" style={{ marginTop: 6 }}>
+                  {form.uploadRequired
+                    ? "O'quvchi javobni yuklaydi. Siz tekshirilgan ishlar bo'limida ball berasiz."
+                    : "O'quvchi yuklamaydi. Siz 'Qo'lda baholash' bo'limida o'zingiz ball berasiz."}
+                </div>
+              </div>
               {error && <div className="alert error span-2">{error}</div>}
               {msg && <div className="alert ok span-2">{msg}</div>}
               <div className="span-2">
@@ -125,7 +153,11 @@ function HomeworkTab({ user, data, reload }) {
                         {hw.subject && <span className="tag blue">{hw.subject}</span>}
                         {hw.subgroup && <span className="tag">{hw.subgroup}-guruh</span>}
                         {hw.deadline && <span className="tag">Muddat: {hw.deadline}</span>}
-                        <span className="tag">Yukladi: {hw.submissionsCount}/{hw.studentsCount}</span>
+                        {hw.uploadRequired === false ? (
+                          <span className="tag red">O'quvchi yuklamaydi</span>
+                        ) : (
+                          <span className="tag">Yukladi: {hw.submissionsCount}/{hw.studentsCount}</span>
+                        )}
                       </div>
                     </div>
                     <button className="btn danger small" onClick={() => remove(hw.id)}>O'chirish</button>
@@ -240,6 +272,132 @@ function UncheckedTab({ data, reload }) {
           </div>
         ))}
       </div>
+    </>
+  );
+}
+
+/* ---------------- Qo'lda baholash (o'quvchi yuklamaydigan uy ishlari) ---------------- */
+function ManualGradesTab({ data, reload }) {
+  const [vals, setVals] = useState({});
+  const [busyKey, setBusyKey] = useState('');
+  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+
+  if (!data) return <div className="muted">Yuklanmoqda...</div>;
+  const list = data.manualHomeworks || [];
+
+  const setVal = (key, patch) => setVals((v) => ({ ...v, [key]: { ...v[key], ...patch } }));
+
+  const save = async (hw, g) => {
+    const key = hw.id + '-' + g.studentId;
+    const cur = vals[key] || {};
+    const coins = cur.coins ?? (g.coins != null ? g.coins : '');
+    const comment = cur.comment ?? g.comment ?? '';
+    if (coins === '') return setError('Ballni kiriting (0 dan 10 gacha)');
+    setError('');
+    setMsg('');
+    setBusyKey(key);
+    try {
+      await api(`/homework/${hw.id}/grade`, {
+        method: 'PUT',
+        body: { studentId: g.studentId, coins: Number(coins), comment },
+      });
+      setVals((v) => {
+        const n = { ...v };
+        delete n[key];
+        return n;
+      });
+      setMsg(`${g.name} baholandi.`);
+      reload();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyKey('');
+    }
+  };
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Qo'lda baholash</h1>
+          <p className="muted">O'quvchi yuklamaydigan uy ishlari. Siz o'zingiz ball berasiz: 0 dan 10 gacha (0 bo'lsa qizil ko'rinadi).</p>
+        </div>
+      </div>
+      {error && <div className="alert error">{error}</div>}
+      {msg && <div className="alert ok">{msg}</div>}
+      {list.length === 0 && <div className="empty">O'quvchi yuklamaydigan uy ishi yo'q.</div>}
+      {list.map((hw) => (
+        <div className="card" key={hw.id}>
+          <div className="item-head">
+            <div>
+              <div className="item-title">{hw.title}</div>
+              <div className="tags">
+                {hw.subject && <span className="tag blue">{hw.subject}</span>}
+                {hw.group && <span className="tag">{hw.group}{hw.subgroup ? ` • ${hw.subgroup}-guruh` : ''}</span>}
+                {hw.deadline && <span className="tag">Muddat: {hw.deadline}</span>}
+                <span className="tag red">O'quvchi yuklamaydi</span>
+              </div>
+            </div>
+          </div>
+          <p className="item-desc pre-line">{hw.description}</p>
+          <div className="table-card">
+            <table className="table">
+              <thead>
+                <tr><th>O'quvchi</th><th>Ball (0–10)</th><th>Izoh</th><th>Holat</th><th></th></tr>
+              </thead>
+              <tbody>
+                {hw.grades.map((g) => {
+                  const key = hw.id + '-' + g.studentId;
+                  const cur = vals[key] || {};
+                  const coinVal = cur.coins ?? (g.coins != null ? String(g.coins) : '');
+                  const commentVal = cur.comment ?? g.comment ?? '';
+                  return (
+                    <tr key={g.studentId}>
+                      <td><b>{g.name}</b></td>
+                      <td>
+                        <input
+                          type="number"
+                          min="0"
+                          max="10"
+                          className={'coin-input' + (String(coinVal) === '0' ? ' zero' : '')}
+                          placeholder="0-10 🪙"
+                          value={coinVal}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            const n = v === '' ? '' : String(Math.max(0, Math.min(10, Math.round(Number(v) || 0))));
+                            setVal(key, { coins: n });
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          placeholder="Ustoz izohi (ixtiyoriy)"
+                          value={commentVal}
+                          onChange={(e) => setVal(key, { comment: e.target.value })}
+                        />
+                      </td>
+                      <td>
+                        {g.checkedAt ? (
+                          <span className={`coin-pill${g.coins > 0 ? '' : ' zero'}`}>🪙 {g.coins}</span>
+                        ) : (
+                          <span className="badge warn">Baholanmagan</span>
+                        )}
+                      </td>
+                      <td>
+                        <button className="btn primary small" disabled={busyKey === key} onClick={() => save(hw, g)}>
+                          {busyKey === key ? 'Saqlanmoqda...' : 'Saqlash'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {hw.grades.length === 0 && <tr><td colSpan={5} className="muted">Bu guruhda o'quvchi yo'q</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
     </>
   );
 }
@@ -791,6 +949,7 @@ export default function TeacherApp({ session, onLogout }) {
     { to: '/teacher', label: 'Uy ishlari', icon: '📚', end: true },
     { to: '/teacher/attendance', label: 'Davomat', icon: '📷' },
     { to: '/teacher/unchecked', label: 'Tekshirilmagan', icon: '📝', badge: data?.unchecked?.length || 0 },
+    { to: '/teacher/manual', label: "Qo'lda baholash", icon: '✍️', badge: (data?.manualHomeworks || []).reduce((n, h) => n + h.grades.filter((g) => g.coins == null).length, 0) },
     { to: '/teacher/notdone', label: 'Uy ishi bajarilmadi', icon: '⚠️', badge: data?.notDone?.length || 0 },
     { to: '/teacher/results', label: 'BSB / CHSB natijalari', icon: '🎯' },
     ...(isClassTeacher ? [{ to: '/teacher/class-control', label: 'Sinf nazorati', icon: '🏫' }] : []),
@@ -805,6 +964,7 @@ export default function TeacherApp({ session, onLogout }) {
         <Route index element={<HomeworkTab user={user} data={data} reload={reload} />} />
         <Route path="attendance" element={<AttendanceTab user={user} />} />
         <Route path="unchecked" element={<UncheckedTab data={data} reload={reload} />} />
+        <Route path="manual" element={<ManualGradesTab data={data} reload={reload} />} />
         <Route path="notdone" element={<NotDoneTab data={data} />} />
         <Route path="results" element={<TeacherResultsPage user={user} data={data} />} />
         <Route path="class-control" element={<ClassControlPage user={user} />} />
