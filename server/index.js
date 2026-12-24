@@ -48,7 +48,7 @@ function teacherGroups(t) {
 function teacherIsSplit(t) {
   return SPLIT_SUBJECTS.includes(t.subject);
 }
-// Ustozning o'quvchilari: o'z sinflari. Matematika/Fizikada faqat o'z kichik guruhi.
+// Ustozning o'quvchilari: o'z sinflari. Matematika/Fizika/Ingliz tilida faqat o'z kichik guruhi.
 function teacherStudents(db, t) {
   const gs = teacherGroups(t);
   const split = teacherIsSplit(t);

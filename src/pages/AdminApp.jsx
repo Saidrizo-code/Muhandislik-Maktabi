@@ -10,7 +10,7 @@ import { api } from '../lib/api.js';
 const QUARTERS = [1, 2, 3, 4];
 const EMPTY_STUDENT = { firstName: '', lastName: '', login: '', password: '', group: '', subgroup: 1, parentPhone: '', missedDays: 0, grades: {}, coins: 0 };
 const EMPTY_TEACHER = { firstName: '', lastName: '', login: '', password: '', subject: '', groups: [], subgroup: 1 };
-const DEFAULT_SPLIT = ['Matematika', 'Fizika'];
+const DEFAULT_SPLIT = ['Matematika', 'Fizika', 'Ingliz tili'];
 
 function Modal({ title, onClose, children }) {
   return (
@@ -133,7 +133,7 @@ function StudentsPage({ meta }) {
                 {meta.groups.map((g) => <option key={g} value={g}>{g}</option>)}
               </select>
             </label>
-            <label>Kichik guruh (Matematika / Fizika uchun)
+            <label>Kichik guruh (Matematika / Fizika / Ingliz tili uchun)
               <select value={form.subgroup || 1} onChange={(e) => setForm({ ...form, subgroup: Number(e.target.value) })}>
                 <option value={1}>1-guruh</option>
                 <option value={2}>2-guruh</option>
@@ -236,7 +236,7 @@ function TeachersPage({ meta }) {
       <div className="page-head">
         <div>
           <h1>Ustozlar</h1>
-          <p className="muted">Har bir ustozga fan, bir nechta sinf va login beriladi. Matematika va Fizikada ustoz kichik guruhni (1 yoki 2) tanlaydi. Boshqa fanlarda butun sinf beriladi.</p>
+          <p className="muted">Har bir ustozga fan, bir nechta sinf va login beriladi. Matematika, Fizika va Ingliz tilida ustoz kichik guruhni (1 yoki 2) tanlaydi. Boshqa fanlarda butun sinf beriladi.</p>
         </div>
         <button className="btn primary" onClick={openNew}>+ Yangi ustoz</button>
       </div>

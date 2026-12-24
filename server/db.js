@@ -19,7 +19,7 @@ let saveChain = Promise.resolve();
 export const GROUPS = ['7.01', '7.02', '8.01', '8.02', '9.01', '9.02', '10.01', '10.02', '11.01', '11.02'];
 export const SUBJECTS = ['Matematika', 'Fizika', 'Informatika', 'Ingliz tili', 'Ona tili', 'Kimyo'];
 // Faqat shu fanlarda sinf 2 kichik guruhga bo'linadi. Boshqa fanlarda butun sinf beriladi.
-export const SPLIT_SUBJECTS = ['Matematika', 'Fizika'];
+export const SPLIT_SUBJECTS = ['Matematika', 'Fizika', 'Ingliz tili'];
 
 let data = null;
 
@@ -100,7 +100,7 @@ function migrate(d) {
   d.chat ??= [];
   d.quizQuestions ??= [];
   d.contestAttempts ??= [];
-  // O'quvchi kichik guruhi: 1 yoki 2 (Matematika va Fizika uchun)
+  // O'quvchi kichik guruhi: 1 yoki 2 (Matematika, Fizika va Ingliz tili uchun)
   for (const s of d.students || []) {
     if (s.subgroup !== 1 && s.subgroup !== 2) s.subgroup = 1;
     s.parentPhone ??= '';
