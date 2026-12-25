@@ -733,22 +733,37 @@ function ActivityPage({ user }) {
 }
 
 /* ---------------- Sertifikat ---------------- */
+// Toshkent vaqti bo'yicha hafta kuni (0 — yakshanba, 5 — juma)
+function tashkentDayOfWeek() {
+  return new Date(Date.now() + 5 * 60 * 60 * 1000).getUTCDay();
+}
+
 function CertificatePage({ user }) {
   const [data, setData] = useState(null);
+  const [now, setNow] = useState(() => tashkentDayOfWeek());
   useEffect(() => {
     api('/activity').then(setData);
+    const t = setInterval(() => setNow(tashkentDayOfWeek()), 60000);
+    return () => clearInterval(t);
   }, []);
   if (!data) return <div className="muted">Yuklanmoqda...</div>;
   const me = data.ranking.find((r) => r.id === user.id);
+  const isFriday = now === 5;
   return (
     <>
       <div className="page-head no-print">
         <div>
           <h1>Sertifikat</h1>
-          <p className="muted">Top 3 o'quvchi ko'k rangli "Maktab faoli" sertifikatini oladi.</p>
+          <p className="muted">Top 3 o'quvchi ko'k rangli "Maktab faoli" sertifikatini oladi. Sertifikat har haftaning juma kuni ochiladi.</p>
         </div>
       </div>
-      {me && me.place <= 3 ? (
+      {!isFriday ? (
+        <div className="card">
+          <h2>Sertifikat juma kuni ochiladi</h2>
+          <p>Sertifikat faqat har haftaning juma kuni ochiladi. Boshqa kunlarda bu bo'lim yopiq turadi.</p>
+          {me && <p className="muted">Faollar jadvalida hozirgi o'rningiz: <b>{me.place}</b>, tangalaringiz: <b>{me.coins || 0}</b>.</p>}
+        </div>
+      ) : me && me.place <= 3 ? (
         <Certificate student={user} place={me.place} coins={me.coins} onPrint={() => window.print()} />
       ) : (
         <div className="card">
