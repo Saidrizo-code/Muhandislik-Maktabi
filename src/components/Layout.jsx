@@ -9,7 +9,7 @@ function getTheme() {
   }
 }
 
-export default function Layout({ brand, roleLabel, user, nav, onLogout, children }) {
+export default function Layout({ brand, roleLabel, user, nav, onLogout, chatTo, children }) {
   const [theme, setTheme] = useState(getTheme);
 
   useEffect(() => {
@@ -62,6 +62,9 @@ export default function Layout({ brand, roleLabel, user, nav, onLogout, children
         </div>
       </aside>
       <main className="main">{children}</main>
+      {chatTo && (
+        <NavLink to={chatTo} className="chat-fab">💬 Chat</NavLink>
+      )}
     </div>
   );
 }

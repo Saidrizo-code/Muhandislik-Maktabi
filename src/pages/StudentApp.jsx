@@ -842,7 +842,7 @@ export default function StudentApp({ session, onLogout, onUserUpdate }) {
   ];
 
   return (
-    <Layout brand="Muhandislik maktabi" roleLabel="O'quvchi" user={user} nav={nav} onLogout={onLogout}>
+    <Layout brand="Muhandislik maktabi" roleLabel="O'quvchi" user={user} nav={nav} onLogout={onLogout} chatTo="/student/chat">
       <Routes>
         <Route index element={<Home user={user} />} />
         <Route path="contest" element={<ContestPage user={user} />} />

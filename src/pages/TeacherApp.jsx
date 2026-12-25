@@ -279,7 +279,7 @@ function UncheckedTab({ data, reload }) {
 /* ---------------- Qo'lda baholash (o'quvchi yuklamaydigan uy ishlari) ---------------- */
 function ManualGradesTab({ data, reload }) {
   const [vals, setVals] = useState({});
-  const [busyKey, setBusyKey] = useState('');
+  const [busyHw, setBusyHw] = useState('');
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
@@ -288,32 +288,43 @@ function ManualGradesTab({ data, reload }) {
 
   const setVal = (key, patch) => setVals((v) => ({ ...v, [key]: { ...v[key], ...patch } }));
 
-  const save = async (hw, g) => {
-    const key = hw.id + '-' + g.studentId;
-    const cur = vals[key] || {};
-    const coins = cur.coins ?? (g.coins != null ? g.coins : '');
-    const comment = cur.comment ?? g.comment ?? '';
-    if (coins === '') return setError('Ballni kiriting (0 dan 10 gacha)');
+  const saveAll = async (hw) => {
+    const rows = [];
+    for (const g of hw.grades) {
+      const key = hw.id + '-' + g.studentId;
+      const cur = vals[key] || {};
+      const coins = cur.coins ?? (g.coins != null ? String(g.coins) : '');
+      if (coins === '') continue;
+      const comment = cur.comment ?? g.comment ?? '';
+      rows.push({ key, studentId: g.studentId, coins: Number(coins), comment });
+    }
+    if (!rows.length) return setError("Avval kamida bitta o'quvchiga ball kiriting (0 dan 10 gacha)");
     setError('');
     setMsg('');
-    setBusyKey(key);
-    try {
-      await api(`/homework/${hw.id}/grade`, {
-        method: 'PUT',
-        body: { studentId: g.studentId, coins: Number(coins), comment },
-      });
-      setVals((v) => {
-        const n = { ...v };
-        delete n[key];
-        return n;
-      });
-      setMsg(`${g.name} baholandi.`);
-      reload();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusyKey('');
+    setBusyHw(hw.id);
+    let saved = 0;
+    let fail = '';
+    for (const r of rows) {
+      try {
+        await api(`/homework/${hw.id}/grade`, {
+          method: 'PUT',
+          body: { studentId: r.studentId, coins: r.coins, comment: r.comment },
+        });
+        saved += 1;
+        setVals((v) => {
+          if (!v[r.key]) return v;
+          const n = { ...v };
+          delete n[r.key];
+          return n;
+        });
+      } catch (err) {
+        fail = err.message;
+      }
     }
+    setBusyHw('');
+    if (fail) setError(fail);
+    else setMsg(`Saqlandi: ${saved} ta o'quvchi baholandi.`);
+    reload();
   };
 
   return (
@@ -344,7 +355,7 @@ function ManualGradesTab({ data, reload }) {
           <div className="table-card">
             <table className="table">
               <thead>
-                <tr><th>O'quvchi</th><th>Ball (0–10)</th><th>Izoh</th><th>Holat</th><th></th></tr>
+                <tr><th>O'quvchi</th><th>Ball (0–10)</th><th>Izoh</th><th>Holat</th></tr>
               </thead>
               <tbody>
                 {hw.grades.map((g) => {
@@ -384,20 +395,98 @@ function ManualGradesTab({ data, reload }) {
                           <span className="badge warn">Baholanmagan</span>
                         )}
                       </td>
-                      <td>
-                        <button className="btn primary small" disabled={busyKey === key} onClick={() => save(hw, g)}>
-                          {busyKey === key ? 'Saqlanmoqda...' : 'Saqlash'}
-                        </button>
-                      </td>
                     </tr>
                   );
                 })}
-                {hw.grades.length === 0 && <tr><td colSpan={5} className="muted">Bu guruhda o'quvchi yo'q</td></tr>}
+                {hw.grades.length === 0 && <tr><td colSpan={4} className="muted">Bu guruhda o'quvchi yo'q</td></tr>}
               </tbody>
             </table>
           </div>
+          <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+            <button className="btn primary" disabled={busyHw === hw.id || hw.grades.length === 0} onClick={() => saveAll(hw)}>
+              {busyHw === hw.id ? 'Saqlanmoqda...' : 'Saqlash'}
+            </button>
+          </div>
         </div>
       ))}
+    </>
+  );
+}
+
+/* ---------------- BSB / CHSB tayyorgarlik materiallari (ustoz yuklaydi) ---------------- */
+function TeacherPrepPage() {
+  const [type, setType] = useState('bsb');
+  const [prep, setPrep] = useState({ bsb: [], chsb: [] });
+  const [form, setForm] = useState({ title: '', subject: '', content: '' });
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => api('/prep').then(setPrep).catch((e) => setError(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+
+  const add = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMsg('');
+    if (!form.title.trim()) return setError('Nomini kiriting');
+    setBusy(true);
+    try {
+      await api('/prep', { method: 'POST', body: { ...form, type } });
+      setForm({ title: '', subject: '', content: '' });
+      setMsg('Material qo\'shildi.');
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id) => {
+    if (!confirm("Materialni o'chirasizmi?")) return;
+    await api(`/prep/${type}/${id}`, { method: 'DELETE' });
+    load();
+  };
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>BSB / CHSB tayyorgarlik</h1>
+          <p className="muted">O'quvchilar uchun tayyorgarlik materiallari va savollarni yuklang.</p>
+        </div>
+      </div>
+      <div className="tabs inline">
+        <button className={type === 'bsb' ? 'active' : ''} onClick={() => { setType('bsb'); setMsg(''); setError(''); }}>BSB ga tayyorgarlik</button>
+        <button className={type === 'chsb' ? 'active' : ''} onClick={() => { setType('chsb'); setMsg(''); setError(''); }}>CHSB ga tayyorgarlik</button>
+      </div>
+      <div className="card">
+        <h2>{type === 'bsb' ? 'BSB' : 'CHSB'} uchun material qo'shish</h2>
+        <form className="form grid-form" onSubmit={add}>
+          <label>Nomi<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+          <label>Fan<input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="Matematika" /></label>
+          <label className="span-2">Mazmuni (savollar / material)<textarea rows={4} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} /></label>
+          {error && <div className="alert error span-2">{error}</div>}
+          {msg && <div className="alert ok span-2">{msg}</div>}
+          <div className="span-2"><button className="btn primary" disabled={busy}>{busy ? 'Saqlanmoqda...' : "Qo'shish"}</button></div>
+        </form>
+      </div>
+      <div className="item-list">
+        {(prep[type] || []).map((it) => (
+          <div className="card item" key={it.id}>
+            <div className="item-head">
+              <div>
+                <div className="item-title">{it.title}</div>
+                {it.subject && <div className="tags"><span className="tag blue">{it.subject}</span></div>}
+                {it.content && <pre className="pre">{it.content}</pre>}
+              </div>
+              <button className="btn danger small" onClick={() => remove(it.id)}>O'chirish</button>
+            </div>
+          </div>
+        ))}
+        {(prep[type] || []).length === 0 && <div className="empty">Material yo'q.</div>}
+      </div>
     </>
   );
 }
@@ -952,13 +1041,14 @@ export default function TeacherApp({ session, onLogout }) {
     { to: '/teacher/manual', label: "Qo'lda baholash", icon: '✍️', badge: (data?.manualHomeworks || []).reduce((n, h) => n + h.grades.filter((g) => g.coins == null).length, 0) },
     { to: '/teacher/notdone', label: 'Uy ishi bajarilmadi', icon: '⚠️', badge: data?.notDone?.length || 0 },
     { to: '/teacher/results', label: 'BSB / CHSB natijalari', icon: '🎯' },
+    { to: '/teacher/prep', label: 'BSB / CHSB tayyorgarlik', icon: '📘' },
     ...(isClassTeacher ? [{ to: '/teacher/class-control', label: 'Sinf nazorati', icon: '🏫' }] : []),
     { to: '/teacher/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
     { to: '/teacher/chat', label: 'Umumiy chat', icon: '💬' },
     { to: '/teacher/activity', label: 'Faollar jadvali', icon: '🏆' },
   ];
   return (
-    <Layout brand="Muhandislik maktabi" roleLabel={`Ustoz • ${user.subject || user.group}`} user={user} nav={nav} onLogout={onLogout}>
+    <Layout brand="Muhandislik maktabi" roleLabel={`Ustoz • ${user.subject || user.group}`} user={user} nav={nav} onLogout={onLogout} chatTo="/teacher/chat">
       {error && <div className="alert error">{error}</div>}
       <Routes>
         <Route index element={<HomeworkTab user={user} data={data} reload={reload} />} />
@@ -967,6 +1057,7 @@ export default function TeacherApp({ session, onLogout }) {
         <Route path="manual" element={<ManualGradesTab data={data} reload={reload} />} />
         <Route path="notdone" element={<NotDoneTab data={data} />} />
         <Route path="results" element={<TeacherResultsPage user={user} data={data} />} />
+        <Route path="prep" element={<TeacherPrepPage />} />
         <Route path="class-control" element={<ClassControlPage user={user} />} />
         <Route path="notifications" element={<TeacherNotifications user={user} students={data?.allStudents || []} groups={data?.groups || []} />} />
         <Route path="chat" element={<ChatPanel role="teacher" user={user} />} />

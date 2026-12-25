@@ -394,9 +394,9 @@ function MocksPage({ meta }) {
   );
 }
 
-/* ---------------- BSB / CHSB tayyorgarlik ---------------- */
+/* ---------------- CHSB tayyorgarlik (BSB materiallarini faqat ustozlar yuklaydi) ---------------- */
 function PrepAdminPage() {
-  const [type, setType] = useState('bsb');
+  const type = 'chsb';
   const [prep, setPrep] = useState({ bsb: [], chsb: [] });
   const [form, setForm] = useState({ title: '', subject: '', content: '' });
   const [error, setError] = useState('');
@@ -425,16 +425,12 @@ function PrepAdminPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>BSB / CHSB tayyorgarlik</h1>
-          <p className="muted">O'quvchilar uchun tayyorgarlik materiallari va savollarni qo'shing.</p>
+          <h1>CHSB tayyorgarlik</h1>
+          <p className="muted">O'quvchilar uchun CHSB tayyorgarlik materiallarini qo'shing. BSB materiallarini ustozlar yuklaydi.</p>
         </div>
       </div>
-      <div className="tabs inline">
-        <button className={type === 'bsb' ? 'active' : ''} onClick={() => setType('bsb')}>BSB ga tayyorgarlik</button>
-        <button className={type === 'chsb' ? 'active' : ''} onClick={() => setType('chsb')}>CHSB ga tayyorgarlik</button>
-      </div>
       <div className="card">
-        <h2>{type === 'bsb' ? 'BSB' : 'CHSB'} uchun material qo'shish</h2>
+        <h2>CHSB uchun material qo'shish</h2>
         <form className="form grid-form" onSubmit={add}>
           <label>Nomi<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
           <label>Fan<input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></label>
@@ -444,7 +440,7 @@ function PrepAdminPage() {
         </form>
       </div>
       <div className="item-list">
-        {(prep[type] || []).map((it) => (
+        {(prep.chsb || []).map((it) => (
           <div className="card item" key={it.id}>
             <div className="item-head">
               <div>
@@ -456,7 +452,7 @@ function PrepAdminPage() {
             </div>
           </div>
         ))}
-        {(prep[type] || []).length === 0 && <div className="empty">Material yo'q.</div>}
+        {(prep.chsb || []).length === 0 && <div className="empty">Material yo'q.</div>}
       </div>
     </>
   );
@@ -1433,13 +1429,13 @@ export default function AdminApp({ session, onLogout }) {
     { to: '/admin/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
     { to: '/admin/chat', label: 'Umumiy chat', icon: '💬' },
     { to: '/admin/mocks', label: 'Mocklar', icon: '📝' },
-    { to: '/admin/prep', label: 'BSB / CHSB', icon: '📘' },
+    { to: '/admin/prep', label: 'CHSB tayyorgarlik', icon: '📘' },
     { to: '/admin/activity', label: 'Faollar jadvali', icon: '🏆' },
     { to: '/admin/settings', label: 'Sozlamalar', icon: '⚙️' },
   ];
   const user = session.user;
   return (
-    <Layout brand="Muhandislik maktabi" roleLabel="Admin panel" user={user} nav={nav} onLogout={onLogout}>
+    <Layout brand="Muhandislik maktabi" roleLabel="Admin panel" user={user} nav={nav} onLogout={onLogout} chatTo="/admin/chat">
       <Routes>
         <Route index element={<StudentsPage meta={meta} />} />
         <Route path="teachers" element={<TeachersPage meta={meta} />} />

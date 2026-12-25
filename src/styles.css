@@ -479,6 +479,8 @@ textarea { resize: vertical; }
 .chat-text { white-space: pre-line; line-height: 1.45; }
 .chat-form { display: flex; gap: 8px; }
 .chat-form input { flex: 1; }
+.chat-fab { position: fixed; right: 24px; bottom: 24px; z-index: 90; display: inline-flex; align-items: center; gap: 6px; padding: 12px 22px; border-radius: 999px; background: #16a34a; color: #fff; font-weight: 700; text-decoration: none; box-shadow: 0 8px 24px rgba(22, 163, 74, 0.35); }
+.chat-fab:hover { background: #15803d; }
 [data-theme="dark"] .chat-msg { background: #1e293b; }
 [data-theme="dark"] .chat-msg.mine { background: #1e3a8a; }
 
