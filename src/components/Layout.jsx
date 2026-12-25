@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import ChatPanel from './Chat.jsx';
 
 function getTheme() {
   try {
@@ -9,8 +10,9 @@ function getTheme() {
   }
 }
 
-export default function Layout({ brand, roleLabel, user, nav, onLogout, chatTo, children }) {
+export default function Layout({ brand, roleLabel, user, nav, onLogout, chat, children }) {
   const [theme, setTheme] = useState(getTheme);
+  const [chatOpen, setChatOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -62,8 +64,15 @@ export default function Layout({ brand, roleLabel, user, nav, onLogout, chatTo, 
         </div>
       </aside>
       <main className="main">{children}</main>
-      {chatTo && (
-        <NavLink to={chatTo} className="chat-fab">💬 Chat</NavLink>
+      {chat && (
+        <>
+          <button className="chat-fab" onClick={() => setChatOpen((o) => !o)}>💬 Chat</button>
+          {chatOpen && (
+            <div className="chat-window">
+              <ChatPanel role={chat.role} user={chat.user} onClose={() => setChatOpen(false)} />
+            </div>
+          )}
+        </>
       )}
     </div>
   );

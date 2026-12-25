@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 
 const KIND_LABEL = { info: 'Oddiy', warning: 'Ogohlantirish', complaint: 'Shikoyat', suggestion: 'Taklif' };
-const ROLE_LABEL = { student: "O'quvchi", teacher: 'Ustoz', admin: 'Admin' };
+const ROLE_LABEL = { student: "O'quvchi", teacher: 'Ustoz', admin: 'Admin', developer: 'Dasturchi' };
 
 export function isRedNotification(n) {
   return n.kind === 'warning' || n.kind === 'complaint';
 }
 
-export function NotificationItem({ n }) {
+export function NotificationItem({ n, onDelete }) {
   const red = isRedNotification(n);
   return (
     <div className={'card item notif' + (red ? ' red' : '')}>
@@ -28,6 +28,9 @@ export function NotificationItem({ n }) {
           </div>
           <p className="item-desc pre-line">{n.text}</p>
         </div>
+        {onDelete && (
+          <button className="btn danger small" onClick={() => onDelete(n)}>O'chirish</button>
+        )}
       </div>
     </div>
   );

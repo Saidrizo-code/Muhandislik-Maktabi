@@ -4,7 +4,6 @@ import Layout from '../components/Layout.jsx';
 import Certificate from '../components/Certificate.jsx';
 import FaceCapture from '../components/FaceCapture.jsx';
 import PhotoCapture from '../components/PhotoCapture.jsx';
-import ChatPanel from '../components/Chat.jsx';
 import { StudentNotifications } from '../components/Notifications.jsx';
 import { api } from '../lib/api.js';
 
@@ -336,15 +335,15 @@ function PrepPage({ type, user }) {
     if (user) api(`/${type}-results?studentId=${user.id}`).then(setResults).catch(() => {});
   }, [type, user]);
   const label = type === 'bsb' ? 'BSB' : 'CHSB';
-  const title = `${label} ga tayyorgarlik`;
-  const items = prep[type] || [];
+  const title = type === 'bsb' ? 'BSB savollari' : 'CHSB testlari';
+  const items = type === 'bsb' ? prep.bsb || [] : [];
   const totalBalls = results.reduce((sum, r) => sum + r.score, 0);
   return (
     <>
       <div className="page-head">
         <div>
           <h1>{title}</h1>
-          <p className="muted">{type === 'bsb' ? 'Baholash uchun namunaviy savollar va materiallar.' : 'Choraklik yozma ishlarga tayyorgarlik materiallari.'}</p>
+          <p className="muted">{type === 'bsb' ? 'BSB uchun savollar.' : 'CHSB uchun testlar.'}</p>
         </div>
       </div>
       {error && <div className="alert error">{error}</div>}
@@ -372,7 +371,7 @@ function PrepPage({ type, user }) {
           )}
         </div>
       )}
-      {items.length === 0 && <div className="empty">Hozircha material yo'q.</div>}
+      {type === 'bsb' && items.length === 0 && <div className="empty">Hozircha savol yo'q.</div>}
       <div className="item-list">
         {items.map((it) => (
           <div className="card item" key={it.id}>
@@ -835,14 +834,13 @@ export default function StudentApp({ session, onLogout, onUserUpdate }) {
     { to: '/student/chsb', label: 'CHSB ga tayyorgarlik', icon: '📗' },
     { to: '/student/homework', label: 'Uyga vazifalar', icon: '📚', badge: overview?.pendingHomework || 0 },
     { to: '/student/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
-    { to: '/student/chat', label: 'Umumiy chat', icon: '💬' },
     { to: '/student/activity', label: 'Faollar jadvali', icon: '🏆' },
     { to: '/student/certificate', label: 'Sertifikat', icon: '🎖️' },
     { to: '/student/profile', label: 'Profil / Face ID', icon: '🙂' },
   ];
 
   return (
-    <Layout brand="Muhandislik maktabi" roleLabel="O'quvchi" user={user} nav={nav} onLogout={onLogout} chatTo="/student/chat">
+    <Layout brand="Muhandislik maktabi" roleLabel="O'quvchi" user={user} nav={nav} onLogout={onLogout}>
       <Routes>
         <Route index element={<Home user={user} />} />
         <Route path="contest" element={<ContestPage user={user} />} />
@@ -851,7 +849,6 @@ export default function StudentApp({ session, onLogout, onUserUpdate }) {
         <Route path="chsb" element={<PrepPage type="chsb" user={user} />} />
         <Route path="homework" element={<HomeworkPage user={user} />} />
         <Route path="notifications" element={<StudentNotifications user={user} />} />
-        <Route path="chat" element={<ChatPanel role="student" user={user} />} />
         <Route path="activity" element={<ActivityPage user={user} />} />
         <Route path="certificate" element={<CertificatePage user={user} />} />
         <Route path="profile" element={<ProfilePage user={user} onUserUpdate={onUserUpdate} />} />

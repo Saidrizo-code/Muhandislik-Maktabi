@@ -41,6 +41,11 @@ function findStudent(db, id) {
 function findTeacher(db, id) {
   return db.teachers.find((t) => t.id === id);
 }
+const ADMIN_ROLES = ['director', 'vice', 'developer'];
+function adminPublic(a) {
+  const { password, ...rest } = a || {};
+  return { ...rest, role: 'admin', adminRole: a?.role || 'vice', id: a?.id || 'admin' };
+}
 function teacherGroups(t) {
   if (Array.isArray(t.groups) && t.groups.length) return t.groups;
   return t.group ? [t.group] : [];
@@ -97,8 +102,11 @@ app.post('/api/login', (req, res) => {
   const l = String(login || '').trim();
   const p = String(password || '');
   if (role === 'admin' || !role) {
+    const a = (db.admins || []).find((x) => x.login === l && x.password === p);
+    if (a) return res.json({ role: 'admin', user: adminPublic(a) });
+    // Eski admin logini: dasturchi sifatida kiradi
     if (l === db.settings.adminLogin && p === db.settings.adminPassword) {
-      return res.json({ role: 'admin', user: { id: 'admin', firstName: 'Admin', lastName: '', login: l, role: 'admin' } });
+      return res.json({ role: 'admin', user: { id: 'admin', firstName: 'Dasturchi', lastName: '', login: l, role: 'admin', adminRole: 'developer' } });
     }
   }
   if (role === 'student' || !role) {
@@ -529,6 +537,7 @@ app.post('/api/students', (req, res) => {
   const taken =
     db.students.some((s) => s.login === login) ||
     db.teachers.some((t) => t.login === login) ||
+    (db.admins || []).some((a) => a.login === login) ||
     login === db.settings.adminLogin;
   if (taken) return res.status(400).json({ error: "Bu login band" });
   const s = {
@@ -580,7 +589,7 @@ app.post('/api/teachers', (req, res) => {
   if (!firstName || !lastName || !login || !password || !subject || gs.length === 0) {
     return res.status(400).json({ error: "Ism, familiya, login, parol, fan va kamida bitta sinfni kiriting" });
   }
-  const taken = db.students.some((s) => s.login === login) || db.teachers.some((t) => t.login === login) || login === db.settings.adminLogin;
+  const taken = db.students.some((s) => s.login === login) || db.teachers.some((t) => t.login === login) || (db.admins || []).some((a) => a.login === login) || login === db.settings.adminLogin;
   if (taken) return res.status(400).json({ error: 'Bu login band' });
   const t = {
     id: uid('t'),
@@ -624,6 +633,75 @@ app.put('/api/teachers/:id', (req, res) => {
 app.delete('/api/teachers/:id', (req, res) => {
   const db = getDB();
   db.teachers = db.teachers.filter((t) => t.id !== req.params.id);
+  save();
+  res.json({ ok: true });
+});
+
+/* ---------------- Adminlar: direktor, direktor o'rinbosari, dasturchi ---------------- */
+app.get('/api/admins', (_req, res) => res.json((getDB().admins || []).map(adminPublic)));
+app.post('/api/admins', (req, res) => {
+  const db = getDB();
+  const { firstName, lastName, login, password, role } = req.body || {};
+  const l = String(login || '').trim();
+  if (!String(firstName || '').trim() || !l || !password || !ADMIN_ROLES.includes(role)) {
+    return res.status(400).json({ error: "Ism, login, parol va lavozimni kiriting" });
+  }
+  const taken =
+    (db.admins || []).some((a) => a.login === l) ||
+    db.students.some((s) => s.login === l) ||
+    db.teachers.some((t) => t.login === l) ||
+    l === db.settings.adminLogin;
+  if (taken) return res.status(400).json({ error: 'Bu login band' });
+  const a = {
+    id: uid('adm'),
+    firstName: String(firstName).trim(),
+    lastName: String(lastName || '').trim(),
+    login: l,
+    password: String(password),
+    role,
+    createdAt: new Date().toISOString(),
+  };
+  db.admins.push(a);
+  save();
+  res.json(adminPublic(a));
+});
+app.put('/api/admins/:id', (req, res) => {
+  const db = getDB();
+  const a = (db.admins || []).find((x) => x.id === req.params.id);
+  if (!a) return res.status(404).json({ error: 'Admin topilmadi' });
+  const { firstName, lastName, login, password, role } = req.body || {};
+  if (login !== undefined && String(login).trim() && String(login).trim() !== a.login) {
+    const l = String(login).trim();
+    const taken =
+      (db.admins || []).some((x) => x.id !== a.id && x.login === l) ||
+      db.students.some((s) => s.login === l) ||
+      db.teachers.some((t) => t.login === l) ||
+      l === db.settings.adminLogin;
+    if (taken) return res.status(400).json({ error: 'Bu login band' });
+    a.login = l;
+  }
+  if (firstName !== undefined) a.firstName = String(firstName).trim();
+  if (lastName !== undefined) a.lastName = String(lastName).trim();
+  if (password) a.password = String(password);
+  if (role !== undefined) {
+    if (!ADMIN_ROLES.includes(role)) return res.status(400).json({ error: "Lavozim noto'g'ri" });
+    if (a.role === 'developer' && role !== 'developer') {
+      const devs = (db.admins || []).filter((x) => x.role === 'developer');
+      if (devs.length <= 1) return res.status(400).json({ error: "Kamida bitta dasturchi qolishi kerak" });
+    }
+    a.role = role;
+  }
+  save();
+  res.json(adminPublic(a));
+});
+app.delete('/api/admins/:id', (req, res) => {
+  const db = getDB();
+  const a = (db.admins || []).find((x) => x.id === req.params.id);
+  if (!a) return res.status(404).json({ error: 'Admin topilmadi' });
+  if (a.role === 'developer' && (db.admins || []).filter((x) => x.role === 'developer').length <= 1) {
+    return res.status(400).json({ error: "Kamida bitta dasturchi qolishi kerak" });
+  }
+  db.admins = db.admins.filter((x) => x.id !== a.id);
   save();
   res.json({ ok: true });
 });
@@ -1134,15 +1212,21 @@ app.post('/api/notifications', (req, res) => {
     return res.json(n);
   }
 
-  if (!['teacher', 'admin'].includes(fromRole)) return res.status(403).json({ error: "Bildirishnoma yozish huquqi yo'q" });
+  const isAdminSender = fromRole === 'admin' || fromRole === 'developer';
+  if (!['teacher', 'admin', 'developer'].includes(fromRole)) return res.status(403).json({ error: "Bildirishnoma yozish huquqi yo'q" });
   if (!NOTIF_KINDS.includes(kind)) return res.status(400).json({ error: "Bildirishnoma turi noto'g'ri" });
 
   let fromName = 'Admin';
-  let teacher = null;
+  let senderId = 'admin';
   if (fromRole === 'teacher') {
-    teacher = findTeacher(db, fromId);
+    const teacher = findTeacher(db, fromId);
     if (!teacher) return res.status(404).json({ error: 'Ustoz topilmadi' });
     fromName = `${teacher.firstName} ${teacher.lastName}`;
+    senderId = teacher.id;
+  } else if (fromRole === 'developer') {
+    const adm = (db.admins || []).find((x) => x.id === fromId);
+    fromName = adm ? (`${adm.firstName} ${adm.lastName}`.trim() || 'Dasturchi') : 'Dasturchi';
+    senderId = adm ? adm.id : 'admin';
   }
 
   const n = {
@@ -1150,7 +1234,7 @@ app.post('/api/notifications', (req, res) => {
     category: 'notice',
     kind,
     fromRole,
-    fromId: fromRole === 'admin' ? 'admin' : fromId,
+    fromId: senderId,
     fromName,
     group: '',
     studentId: null,
@@ -1173,7 +1257,7 @@ app.post('/api/notifications', (req, res) => {
     n.group = s.group;
     n.studentId = s.id;
   } else if (toRole === 'teacher') {
-    if (fromRole !== 'admin') return res.status(400).json({ error: 'Ustozga faqat admin yozadi' });
+    if (!isAdminSender) return res.status(400).json({ error: 'Ustozga faqat admin yozadi' });
     const st = findTeacher(db, teacherId);
     if (!st) return res.status(404).json({ error: 'Ustoz topilmadi' });
     n.toRole = 'teacher';
@@ -1210,7 +1294,20 @@ app.post('/api/notifications/read', (req, res) => {
   res.json({ ok: true });
 });
 
-/* ---------------- Umumiy chat ---------------- */
+// Dasturchi bildirishnoma xabarini o'chiradi
+app.delete('/api/notifications/:id', (req, res) => {
+  const db = getDB();
+  const before = (db.notifications || []).length;
+  db.notifications = (db.notifications || []).filter((n) => n.id !== req.params.id);
+  if (db.notifications.length === before) return res.status(404).json({ error: 'Xabar topilmadi' });
+  save();
+  res.json({ ok: true });
+});
+
+/* ---------------- Umumiy chat (faqat dasturchilar uchun) ---------------- */
+function chatBlockKey(role, id) {
+  return `${role}:${id}`;
+}
 app.get('/api/chat', (_req, res) => {
   const db = getDB();
   const list = [...(db.chat || [])]
@@ -1223,24 +1320,17 @@ app.post('/api/chat', (req, res) => {
   const { role, authorId, text } = req.body || {};
   const msg = String(text || '').trim();
   if (!msg) return res.status(400).json({ error: 'Xabar yozing' });
-  let name = '';
-  if (role === 'admin') {
-    name = 'Admin';
-  } else if (role === 'teacher') {
-    const t = findTeacher(db, authorId);
-    if (!t) return res.status(404).json({ error: 'Ustoz topilmadi' });
-    name = `${t.firstName} ${t.lastName}`;
-  } else if (role === 'student') {
-    const s = findStudent(db, authorId);
-    if (!s) return res.status(404).json({ error: "O'quvchi topilmadi" });
-    name = `${s.firstName} ${s.lastName}`;
-  } else {
-    return res.status(400).json({ error: "Rol noto'g'ri" });
+  if (role !== 'developer') return res.status(403).json({ error: 'Umumiy chat faqat dasturchilar uchun' });
+  const key = chatBlockKey('developer', authorId);
+  if ((db.chatBlocked || []).some((b) => b.key === key)) {
+    return res.status(403).json({ error: 'Siz umumiy chatda bloklangansiz' });
   }
+  const adm = (db.admins || []).find((a) => a.id === authorId);
+  const name = adm ? (`${adm.firstName} ${adm.lastName}`.trim() || 'Dasturchi') : 'Dasturchi';
   const item = {
     id: uid('msg'),
     role,
-    authorId: role === 'admin' ? 'admin' : authorId,
+    authorId: adm ? adm.id : 'admin',
     name,
     text: msg.slice(0, 2000),
     createdAt: new Date().toISOString(),
@@ -1248,6 +1338,33 @@ app.post('/api/chat', (req, res) => {
   db.chat.push(item);
   save();
   res.json(item);
+});
+app.get('/api/chat/blocked', (_req, res) => res.json(getDB().chatBlocked || []));
+app.post('/api/chat/block', (req, res) => {
+  const db = getDB();
+  const { role, id, name } = req.body || {};
+  if (!role || !id) return res.status(400).json({ error: "Kimni bloklashni tanlang" });
+  if (role === 'developer') return res.status(400).json({ error: "Dasturchini bloklab bo'lmaydi" });
+  const key = chatBlockKey(role, id);
+  db.chatBlocked ??= [];
+  if (!db.chatBlocked.some((b) => b.key === key)) {
+    db.chatBlocked.push({ key, role, id, name: name || '', at: new Date().toISOString() });
+    save();
+  }
+  res.json(db.chatBlocked);
+});
+app.post('/api/chat/unblock', (req, res) => {
+  const db = getDB();
+  const { key } = req.body || {};
+  db.chatBlocked = (db.chatBlocked || []).filter((b) => b.key !== key);
+  save();
+  res.json(db.chatBlocked);
+});
+app.delete('/api/chat/:id', (req, res) => {
+  const db = getDB();
+  db.chat = (db.chat || []).filter((m) => m.id !== req.params.id);
+  save();
+  res.json({ ok: true });
 });
 
 /* ---------------- Bellashuv (har kuni 18:00-18:10 ro'yxat, 10 savol) ---------------- */

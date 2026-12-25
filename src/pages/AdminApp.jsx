@@ -3,7 +3,6 @@ import { Route, Routes } from 'react-router-dom';
 import Layout from '../components/Layout.jsx';
 import FaceCapture from '../components/FaceCapture.jsx';
 import PhotoCapture from '../components/PhotoCapture.jsx';
-import ChatPanel from '../components/Chat.jsx';
 import { NotificationItem, isRedNotification } from '../components/Notifications.jsx';
 import { api } from '../lib/api.js';
 
@@ -394,9 +393,9 @@ function MocksPage({ meta }) {
   );
 }
 
-/* ---------------- CHSB tayyorgarlik (BSB materiallarini faqat ustozlar yuklaydi) ---------------- */
+/* ---------------- BSB savollar (faqat dasturchi ko'radi) ---------------- */
 function PrepAdminPage() {
-  const type = 'chsb';
+  const type = 'bsb';
   const [prep, setPrep] = useState({ bsb: [], chsb: [] });
   const [form, setForm] = useState({ title: '', subject: '', content: '' });
   const [error, setError] = useState('');
@@ -425,22 +424,22 @@ function PrepAdminPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>CHSB tayyorgarlik</h1>
-          <p className="muted">O'quvchilar uchun CHSB tayyorgarlik materiallarini qo'shing. BSB materiallarini ustozlar yuklaydi.</p>
+          <h1>BSB savollar</h1>
+          <p className="muted">BSB uchun faqat savollar yuklanadi. CHSB — testlar bo'limida.</p>
         </div>
       </div>
       <div className="card">
-        <h2>CHSB uchun material qo'shish</h2>
+        <h2>BSB uchun savol qo'shish</h2>
         <form className="form grid-form" onSubmit={add}>
           <label>Nomi<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
           <label>Fan<input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} /></label>
-          <label className="span-2">Mazmuni (savollar / material)<textarea rows={4} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} /></label>
+          <label className="span-2">Savollar<textarea rows={6} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} placeholder="Savollarni yozing..." /></label>
           {error && <div className="alert error span-2">{error}</div>}
           <div className="span-2"><button className="btn primary">Qo'shish</button></div>
         </form>
       </div>
       <div className="item-list">
-        {(prep.chsb || []).map((it) => (
+        {(prep.bsb || []).map((it) => (
           <div className="card item" key={it.id}>
             <div className="item-head">
               <div>
@@ -452,7 +451,7 @@ function PrepAdminPage() {
             </div>
           </div>
         ))}
-        {(prep.chsb || []).length === 0 && <div className="empty">Material yo'q.</div>}
+        {(prep.bsb || []).length === 0 && <div className="empty">Savol yo'q.</div>}
       </div>
     </>
   );
@@ -461,7 +460,11 @@ function PrepAdminPage() {
 /* ---------------- CHSB testlar ---------------- */
 const CHSB_DEFAULT_SUBJECTS = ['Algebra', 'Geometriya', 'Ingliz tili', 'Fizika'];
 
-function ChsbTestsAdminPage({ meta }) {
+export function ChsbTestsAdminPage({ meta }) {
+  const [groups, setGroups] = useState(meta?.groups || []);
+  useEffect(() => {
+    if (!meta?.groups) api('/meta').then((m) => setGroups(m.groups || [])).catch(() => {});
+  }, [meta]);
   const [tests, setTests] = useState([]);
   const [attempts, setAttempts] = useState([]);
   const [title, setTitle] = useState('');
@@ -542,8 +545,6 @@ function ChsbTestsAdminPage({ meta }) {
     await api(`/chsb-tests/${id}`, { method: 'DELETE' });
     load();
   };
-
-  const groups = meta?.groups || [];
 
   return (
     <>
@@ -1170,7 +1171,8 @@ function ContestAdminPage({ meta }) {
 }
 
 /* ---------------- Bildirishnomalar (admin) ---------------- */
-function AdminNotificationsPage({ meta }) {
+function AdminNotificationsPage({ meta, user }) {
+  const isDev = user?.adminRole === 'developer';
   const [tab, setTab] = useState('notice');
   const [data, setData] = useState({ list: [], unread: 0 });
   const [students, setStudents] = useState([]);
@@ -1188,6 +1190,16 @@ function AdminNotificationsPage({ meta }) {
   const load = useCallback(() => {
     api(`/notifications?tab=admin&category=${tab}`).then(setData).catch((e) => setError(e.message));
   }, [tab]);
+
+  const removeNotification = async (n) => {
+    if (!confirm("Xabarni o'chiramizmi?")) return;
+    try {
+      await api(`/notifications/${n.id}`, { method: 'DELETE' });
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   useEffect(() => {
     api('/students').then(setStudents).catch(() => {});
@@ -1217,8 +1229,8 @@ function AdminNotificationsPage({ meta }) {
       await api('/notifications', {
         method: 'POST',
         body: {
-          fromRole: 'admin',
-          fromId: 'admin',
+          fromRole: isDev ? 'developer' : 'admin',
+          fromId: isDev ? user.id : 'admin',
           toRole,
           kind,
           group: toRole === 'student' ? activeGroup : '',
@@ -1304,8 +1316,115 @@ function AdminNotificationsPage({ meta }) {
         <div className="empty">{tab === 'taklif' ? "Hozircha taklifnoma yo'q." : "Hozircha bildirishnoma yo'q."}</div>
       ) : (
         <div className="item-list">
-          {data.list.map((n) => <NotificationItem key={n.id} n={n} />)}
+          {data.list.map((n) => <NotificationItem key={n.id} n={n} onDelete={isDev ? removeNotification : undefined} />)}
         </div>
+      )}
+    </>
+  );
+}
+
+/* ---------------- Adminlar (direktor, direktor o'rinbosari, dasturchi) ---------------- */
+const ADMIN_ROLE_LABEL = { director: 'Direktor', vice: "Direktor o'rinbosari", developer: 'Dasturchi' };
+
+function AdminsPage({ me }) {
+  const isDev = me.adminRole === 'developer';
+  const [list, setList] = useState([]);
+  const [error, setError] = useState('');
+  const [msg, setMsg] = useState('');
+  const [form, setForm] = useState(null);
+
+  const load = useCallback(() => {
+    api('/admins').then(setList).catch((e) => setError(e.message));
+  }, []);
+  useEffect(load, [load]);
+
+  const openNew = () => setForm({ firstName: '', lastName: '', login: '', password: '', role: 'vice' });
+  const openEdit = (a) => setForm({ id: a.id, firstName: a.firstName, lastName: a.lastName || '', login: a.login, password: '', role: a.adminRole || a.role });
+
+  const save = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMsg('');
+    try {
+      const body = { ...form };
+      if (form.id) {
+        if (!body.password) delete body.password;
+        await api(`/admins/${form.id}`, { method: 'PUT', body });
+      } else {
+        await api('/admins', { method: 'POST', body });
+      }
+      setForm(null);
+      setMsg('Saqlandi');
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const remove = async (a) => {
+    if (!confirm(`${a.firstName} ${a.lastName} ni adminlar ro'yxatidan o'chiramizmi?`)) return;
+    setError('');
+    try {
+      await api(`/admins/${a.id}`, { method: 'DELETE' });
+      load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const roles = isDev ? ['director', 'vice', 'developer'] : ['director', 'vice'];
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Adminlar</h1>
+          <p className="muted">Direktor, direktor o'rinbosari va dasturchi. Adminlar bir nechta bo'lishi mumkin.</p>
+        </div>
+        <button className="btn primary" onClick={openNew}>+ Yangi admin</button>
+      </div>
+      {error && !form && <div className="alert error">{error}</div>}
+      {msg && !form && <div className="alert ok">{msg}</div>}
+      <div className="card table-card">
+        <table className="table">
+          <thead><tr><th>Ism familiya</th><th>Lavozim</th><th>Login</th><th>Parol</th><th></th></tr></thead>
+          <tbody>
+            {list.map((a) => (
+              <tr key={a.id}>
+                <td><b>{a.firstName} {a.lastName}</b>{a.id === me.id ? ' (siz)' : ''}</td>
+                <td>{ADMIN_ROLE_LABEL[a.adminRole || a.role] || a.adminRole}</td>
+                <td><code>{a.login}</code></td>
+                <td><code>{a.password || '(yashirin)'}</code></td>
+                <td className="row-actions">
+                  <button className="btn ghost small" onClick={() => openEdit(a)}>Tahrirlash</button>
+                  <button className="btn danger small" onClick={() => remove(a)}>O'chirish</button>
+                </td>
+              </tr>
+            ))}
+            {list.length === 0 && <tr><td colSpan={5} className="muted">Adminlar yo'q</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {form && (
+        <Modal title={form.id ? 'Adminni tahrirlash' : 'Yangi admin'} onClose={() => setForm(null)}>
+          <form className="form grid-form" onSubmit={save}>
+            <label>Ism<input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} /></label>
+            <label>Familiya<input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} /></label>
+            <label>Lavozim
+              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                {roles.map((r) => <option key={r} value={r}>{ADMIN_ROLE_LABEL[r]}</option>)}
+                {!roles.includes(form.role) && <option value={form.role}>{ADMIN_ROLE_LABEL[form.role] || form.role}</option>}
+              </select>
+            </label>
+            <label>Login<input value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} /></label>
+            <label>Parol<input value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={form.id ? "O'zgartirmaslik uchun bo'sh qoldiring" : 'Parol'} /></label>
+            {error && <div className="alert error span-2">{error}</div>}
+            <div className="span-2 modal-actions">
+              <button type="button" className="btn ghost" onClick={() => setForm(null)}>Bekor qilish</button>
+              <button className="btn primary">Saqlash</button>
+            </div>
+          </form>
+        </Modal>
       )}
     </>
   );
@@ -1417,8 +1536,12 @@ export default function AdminApp({ session, onLogout }) {
     const t = setInterval(loadUnread, 15000);
     return () => clearInterval(t);
   }, []);
+  const user = session.user;
+  const isDev = user.adminRole === 'developer';
+  const roleLabel = isDev ? 'Dasturchi panel' : user.adminRole === 'director' ? 'Direktor panel' : "Direktor o'rinbosari panel";
   const nav = [
     { to: '/admin', label: "O'quvchilar", icon: '👨‍🎓', end: true },
+    { to: '/admin/admins', label: 'Adminlar', icon: '🛡️' },
     { to: '/admin/teachers', label: 'Ustozlar', icon: '👩‍🏫' },
     { to: '/admin/attendance', label: 'Davomat', icon: '📷' },
     { to: '/admin/class-teachers', label: 'Sinf rahbarlari', icon: '🧑‍🏫' },
@@ -1427,17 +1550,16 @@ export default function AdminApp({ session, onLogout }) {
     { to: '/admin/chsb', label: 'CHSB natijalari', icon: '🧪' },
     { to: '/admin/chsb-tests', label: 'CHSB testlar', icon: '📝' },
     { to: '/admin/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
-    { to: '/admin/chat', label: 'Umumiy chat', icon: '💬' },
+    ...(isDev ? [{ to: '/admin/prep', label: 'BSB savollar', icon: '📘' }] : []),
     { to: '/admin/mocks', label: 'Mocklar', icon: '📝' },
-    { to: '/admin/prep', label: 'CHSB tayyorgarlik', icon: '📘' },
     { to: '/admin/activity', label: 'Faollar jadvali', icon: '🏆' },
     { to: '/admin/settings', label: 'Sozlamalar', icon: '⚙️' },
   ];
-  const user = session.user;
   return (
-    <Layout brand="Muhandislik maktabi" roleLabel="Admin panel" user={user} nav={nav} onLogout={onLogout} chatTo="/admin/chat">
+    <Layout brand="Muhandislik maktabi" roleLabel={roleLabel} user={user} nav={nav} onLogout={onLogout} chat={isDev ? { role: 'developer', user } : null}>
       <Routes>
         <Route index element={<StudentsPage meta={meta} />} />
+        <Route path="admins" element={<AdminsPage me={user} />} />
         <Route path="teachers" element={<TeachersPage meta={meta} />} />
         <Route path="attendance" element={<AttendanceAdminPage meta={meta} />} />
         <Route path="class-teachers" element={<ClassTeachersPage />} />
@@ -1445,10 +1567,9 @@ export default function AdminApp({ session, onLogout }) {
         <Route path="bsb" element={<ResultsPage kind="bsb" />} />
         <Route path="chsb" element={<ResultsPage kind="chsb" />} />
         <Route path="chsb-tests" element={<ChsbTestsAdminPage meta={meta} />} />
-        <Route path="notifications" element={<AdminNotificationsPage meta={meta} />} />
-        <Route path="chat" element={<ChatPanel role="admin" user={user} />} />
+        <Route path="notifications" element={<AdminNotificationsPage meta={meta} user={user} />} />
+        {isDev && <Route path="prep" element={<PrepAdminPage />} />}
         <Route path="mocks" element={<MocksPage meta={meta} />} />
-        <Route path="prep" element={<PrepAdminPage />} />
         <Route path="activity" element={<ActivityAdminPage />} />
         <Route path="settings" element={<SettingsPage meta={meta} />} />
       </Routes>

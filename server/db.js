@@ -49,6 +49,10 @@ function seed() {
       telegramGroups: {},
       loginVideo: '',
     },
+    admins: [
+      { id: 'admin', firstName: 'Dasturchi', lastName: '', login: 'admin', password: 'admin123', role: 'developer', createdAt: new Date().toISOString() },
+    ],
+    chatBlocked: [],
     attendance: [],
     attendanceReports: {},
     bsbResults: [],
@@ -95,6 +99,20 @@ function migrate(d) {
   d.settings.telegramToken ??= '';
   d.settings.telegramGroups ??= {};
   d.settings.loginVideo ??= '';
+  // Adminlar: direktor, direktor o'rinbosari va dasturchi. Eski admin dasturchi bo'ladi.
+  d.admins ??= [];
+  d.chatBlocked ??= [];
+  if (d.admins.length === 0) {
+    d.admins.push({
+      id: 'admin',
+      firstName: 'Dasturchi',
+      lastName: '',
+      login: d.settings.adminLogin || 'admin',
+      password: d.settings.adminPassword || 'admin123',
+      role: 'developer',
+      createdAt: new Date().toISOString(),
+    });
+  }
   d.classTeachers ??= {};
   d.notifications ??= [];
   d.chat ??= [];

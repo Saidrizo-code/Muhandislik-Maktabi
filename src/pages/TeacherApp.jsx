@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import Layout from '../components/Layout.jsx';
 import FaceCapture from '../components/FaceCapture.jsx';
-import ChatPanel from '../components/Chat.jsx';
+import { ChsbTestsAdminPage } from './AdminApp.jsx';
 import { TeacherNotifications } from '../components/Notifications.jsx';
 import { api } from '../lib/api.js';
 
@@ -432,9 +432,9 @@ function TeacherPrepPage() {
     if (!form.title.trim()) return setError('Nomini kiriting');
     setBusy(true);
     try {
-      await api('/prep', { method: 'POST', body: { ...form, type } });
+      await api('/prep', { method: 'POST', body: { ...form, type: 'bsb' } });
       setForm({ title: '', subject: '', content: '' });
-      setMsg('Material qo\'shildi.');
+      setMsg("Savollar qo'shildi.");
       load();
     } catch (err) {
       setError(err.message);
@@ -444,8 +444,8 @@ function TeacherPrepPage() {
   };
 
   const remove = async (id) => {
-    if (!confirm("Materialni o'chirasizmi?")) return;
-    await api(`/prep/${type}/${id}`, { method: 'DELETE' });
+    if (!confirm("Savollarni o'chirasizmi?")) return;
+    await api(`/prep/bsb/${id}`, { method: 'DELETE' });
     load();
   };
 
@@ -454,39 +454,45 @@ function TeacherPrepPage() {
       <div className="page-head">
         <div>
           <h1>BSB / CHSB tayyorgarlik</h1>
-          <p className="muted">O'quvchilar uchun tayyorgarlik materiallari va savollarni yuklang.</p>
+          <p className="muted">BSB uchun faqat savollar yuklanadi. CHSB uchun testlar yuklanadi.</p>
         </div>
       </div>
       <div className="tabs inline">
-        <button className={type === 'bsb' ? 'active' : ''} onClick={() => { setType('bsb'); setMsg(''); setError(''); }}>BSB ga tayyorgarlik</button>
-        <button className={type === 'chsb' ? 'active' : ''} onClick={() => { setType('chsb'); setMsg(''); setError(''); }}>CHSB ga tayyorgarlik</button>
+        <button className={type === 'bsb' ? 'active' : ''} onClick={() => { setType('bsb'); setMsg(''); setError(''); }}>BSB savollari</button>
+        <button className={type === 'chsb' ? 'active' : ''} onClick={() => { setType('chsb'); setMsg(''); setError(''); }}>CHSB testlar</button>
       </div>
-      <div className="card">
-        <h2>{type === 'bsb' ? 'BSB' : 'CHSB'} uchun material qo'shish</h2>
-        <form className="form grid-form" onSubmit={add}>
-          <label>Nomi<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
-          <label>Fan<input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="Matematika" /></label>
-          <label className="span-2">Mazmuni (savollar / material)<textarea rows={4} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} /></label>
-          {error && <div className="alert error span-2">{error}</div>}
-          {msg && <div className="alert ok span-2">{msg}</div>}
-          <div className="span-2"><button className="btn primary" disabled={busy}>{busy ? 'Saqlanmoqda...' : "Qo'shish"}</button></div>
-        </form>
-      </div>
-      <div className="item-list">
-        {(prep[type] || []).map((it) => (
-          <div className="card item" key={it.id}>
-            <div className="item-head">
-              <div>
-                <div className="item-title">{it.title}</div>
-                {it.subject && <div className="tags"><span className="tag blue">{it.subject}</span></div>}
-                {it.content && <pre className="pre">{it.content}</pre>}
-              </div>
-              <button className="btn danger small" onClick={() => remove(it.id)}>O'chirish</button>
-            </div>
+      {type === 'bsb' ? (
+        <>
+          <div className="card">
+            <h2>BSB uchun savol qo'shish</h2>
+            <form className="form grid-form" onSubmit={add}>
+              <label>Nomi<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+              <label>Fan<input value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="Matematika" /></label>
+              <label className="span-2">Savollar<textarea rows={6} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} placeholder="Savollarni yozing..." /></label>
+              {error && <div className="alert error span-2">{error}</div>}
+              {msg && <div className="alert ok span-2">{msg}</div>}
+              <div className="span-2"><button className="btn primary" disabled={busy}>{busy ? 'Saqlanmoqda...' : "Qo'shish"}</button></div>
+            </form>
           </div>
-        ))}
-        {(prep[type] || []).length === 0 && <div className="empty">Material yo'q.</div>}
-      </div>
+          <div className="item-list">
+            {(prep.bsb || []).map((it) => (
+              <div className="card item" key={it.id}>
+                <div className="item-head">
+                  <div>
+                    <div className="item-title">{it.title}</div>
+                    {it.subject && <div className="tags"><span className="tag blue">{it.subject}</span></div>}
+                    {it.content && <pre className="pre">{it.content}</pre>}
+                  </div>
+                  <button className="btn danger small" onClick={() => remove(it.id)}>O'chirish</button>
+                </div>
+              </div>
+            ))}
+            {(prep.bsb || []).length === 0 && <div className="empty">Savol yo'q.</div>}
+          </div>
+        </>
+      ) : (
+        <ChsbTestsAdminPage />
+      )}
     </>
   );
 }
@@ -1044,11 +1050,10 @@ export default function TeacherApp({ session, onLogout }) {
     { to: '/teacher/prep', label: 'BSB / CHSB tayyorgarlik', icon: '📘' },
     ...(isClassTeacher ? [{ to: '/teacher/class-control', label: 'Sinf nazorati', icon: '🏫' }] : []),
     { to: '/teacher/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
-    { to: '/teacher/chat', label: 'Umumiy chat', icon: '💬' },
     { to: '/teacher/activity', label: 'Faollar jadvali', icon: '🏆' },
   ];
   return (
-    <Layout brand="Muhandislik maktabi" roleLabel={`Ustoz • ${user.subject || user.group}`} user={user} nav={nav} onLogout={onLogout} chatTo="/teacher/chat">
+    <Layout brand="Muhandislik maktabi" roleLabel={`Ustoz • ${user.subject || user.group}`} user={user} nav={nav} onLogout={onLogout}>
       {error && <div className="alert error">{error}</div>}
       <Routes>
         <Route index element={<HomeworkTab user={user} data={data} reload={reload} />} />
@@ -1060,7 +1065,6 @@ export default function TeacherApp({ session, onLogout }) {
         <Route path="prep" element={<TeacherPrepPage />} />
         <Route path="class-control" element={<ClassControlPage user={user} />} />
         <Route path="notifications" element={<TeacherNotifications user={user} students={data?.allStudents || []} groups={data?.groups || []} />} />
-        <Route path="chat" element={<ChatPanel role="teacher" user={user} />} />
         <Route path="activity" element={<ActivityTab user={user} data={data} reload={reload} />} />
       </Routes>
     </Layout>
