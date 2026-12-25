@@ -57,6 +57,12 @@ export default function App() {
           <Route path="*" element={<Navigate to="/admin" replace />} />
         </>
       )}
+      {session.role === 'developer' && (
+        <>
+          <Route path="/developer/*" element={<AdminApp session={session} onLogout={logout} />} />
+          <Route path="*" element={<Navigate to="/developer" replace />} />
+        </>
+      )}
     </Routes>
   );
 }

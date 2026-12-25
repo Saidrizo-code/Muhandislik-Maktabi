@@ -102,7 +102,6 @@ export default function Login({ onLogin }) {
                   <option value="auto">Avtomatik aniqlash</option>
                   <option value="student">O'quvchi</option>
                   <option value="teacher">Ustoz</option>
-                  <option value="admin">Admin / Dasturchi</option>
                 </select>
               </label>
               <label>

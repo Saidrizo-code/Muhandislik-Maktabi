@@ -1316,7 +1316,7 @@ function AdminNotificationsPage({ meta, user }) {
         <div className="empty">{tab === 'taklif' ? "Hozircha taklifnoma yo'q." : "Hozircha bildirishnoma yo'q."}</div>
       ) : (
         <div className="item-list">
-          {data.list.map((n) => <NotificationItem key={n.id} n={n} onDelete={isDev ? removeNotification : undefined} />)}
+          {data.list.map((n) => <NotificationItem key={n.id} n={n} adminView onDelete={isDev ? removeNotification : undefined} />)}
         </div>
       )}
     </>
@@ -1324,7 +1324,8 @@ function AdminNotificationsPage({ meta, user }) {
 }
 
 /* ---------------- Adminlar (direktor, direktor o'rinbosari, dasturchi) ---------------- */
-const ADMIN_ROLE_LABEL = { director: 'Direktor', vice: "Direktor o'rinbosari", developer: 'Dasturchi' };
+const ADMIN_ROLE_LABEL = { admin: 'Admin', developer: 'Dasturchi' };
+const adminRoleOf = (a) => (a?.adminRole === 'developer' || a?.role === 'developer' ? 'developer' : 'admin');
 
 function AdminsPage({ me }) {
   const isDev = me.adminRole === 'developer';
@@ -1338,8 +1339,8 @@ function AdminsPage({ me }) {
   }, []);
   useEffect(load, [load]);
 
-  const openNew = () => setForm({ firstName: '', lastName: '', login: '', password: '', role: 'vice' });
-  const openEdit = (a) => setForm({ id: a.id, firstName: a.firstName, lastName: a.lastName || '', login: a.login, password: '', role: a.adminRole || a.role });
+  const openNew = () => setForm({ firstName: '', lastName: '', login: '', password: '', role: 'admin' });
+  const openEdit = (a) => setForm({ id: a.id, firstName: a.firstName, lastName: a.lastName || '', login: a.login, password: '', role: adminRoleOf(a) });
 
   const save = async (e) => {
     e.preventDefault();
@@ -1372,14 +1373,14 @@ function AdminsPage({ me }) {
     }
   };
 
-  const roles = isDev ? ['director', 'vice', 'developer'] : ['director', 'vice'];
+  const roles = isDev ? ['admin', 'developer'] : ['admin'];
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Adminlar</h1>
-          <p className="muted">Direktor, direktor o'rinbosari va dasturchi. Adminlar bir nechta bo'lishi mumkin.</p>
+          <p className="muted">Lavozim faqat Admin yoki Dasturchi bo'ladi. Admin ichida direktor, direktor o'rinbosari va maslahatchi bor. Adminlar bir nechta bo'lishi mumkin.</p>
         </div>
         <button className="btn primary" onClick={openNew}>+ Yangi admin</button>
       </div>
@@ -1392,7 +1393,7 @@ function AdminsPage({ me }) {
             {list.map((a) => (
               <tr key={a.id}>
                 <td><b>{a.firstName} {a.lastName}</b>{a.id === me.id ? ' (siz)' : ''}</td>
-                <td>{ADMIN_ROLE_LABEL[a.adminRole || a.role] || a.adminRole}</td>
+                <td>{ADMIN_ROLE_LABEL[adminRoleOf(a)]}</td>
                 <td><code>{a.login}</code></td>
                 <td><code>{a.password || '(yashirin)'}</code></td>
                 <td className="row-actions">
@@ -1413,7 +1414,6 @@ function AdminsPage({ me }) {
             <label>Lavozim
               <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                 {roles.map((r) => <option key={r} value={r}>{ADMIN_ROLE_LABEL[r]}</option>)}
-                {!roles.includes(form.role) && <option value={form.role}>{ADMIN_ROLE_LABEL[form.role] || form.role}</option>}
               </select>
             </label>
             <label>Login<input value={form.login} onChange={(e) => setForm({ ...form, login: e.target.value })} /></label>
@@ -1537,23 +1537,24 @@ export default function AdminApp({ session, onLogout }) {
     return () => clearInterval(t);
   }, []);
   const user = session.user;
-  const isDev = user.adminRole === 'developer';
-  const roleLabel = isDev ? 'Dasturchi panel' : user.adminRole === 'director' ? 'Direktor panel' : "Direktor o'rinbosari panel";
+  const isDev = session.role === 'developer' || user.adminRole === 'developer';
+  const base = isDev ? '/developer' : '/admin';
+  const roleLabel = isDev ? 'Dasturchi panel' : 'Admin panel';
   const nav = [
-    { to: '/admin', label: "O'quvchilar", icon: '👨‍🎓', end: true },
-    { to: '/admin/admins', label: 'Adminlar', icon: '🛡️' },
-    { to: '/admin/teachers', label: 'Ustozlar', icon: '👩‍🏫' },
-    { to: '/admin/attendance', label: 'Davomat', icon: '📷' },
-    { to: '/admin/class-teachers', label: 'Sinf rahbarlari', icon: '🧑‍🏫' },
-    { to: '/admin/contest', label: 'Bellashuv', icon: '⚡' },
-    { to: '/admin/bsb', label: 'BSB natijalari', icon: '🎯' },
-    { to: '/admin/chsb', label: 'CHSB natijalari', icon: '🧪' },
-    { to: '/admin/chsb-tests', label: 'CHSB testlar', icon: '📝' },
-    { to: '/admin/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
-    ...(isDev ? [{ to: '/admin/prep', label: 'BSB savollar', icon: '📘' }] : []),
-    { to: '/admin/mocks', label: 'Mocklar', icon: '📝' },
-    { to: '/admin/activity', label: 'Faollar jadvali', icon: '🏆' },
-    { to: '/admin/settings', label: 'Sozlamalar', icon: '⚙️' },
+    { to: base, label: "O'quvchilar", icon: '👨‍🎓', end: true },
+    { to: base + '/admins', label: 'Adminlar', icon: '🛡️' },
+    { to: base + '/teachers', label: 'Ustozlar', icon: '👩‍🏫' },
+    { to: base + '/attendance', label: 'Davomat', icon: '📷' },
+    { to: base + '/class-teachers', label: 'Sinf rahbarlari', icon: '🧑‍🏫' },
+    { to: base + '/contest', label: 'Bellashuv', icon: '⚡' },
+    { to: base + '/bsb', label: 'BSB natijalari', icon: '🎯' },
+    { to: base + '/chsb', label: 'CHSB natijalari', icon: '🧪' },
+    { to: base + '/chsb-tests', label: 'CHSB testlar', icon: '📝' },
+    { to: base + '/notifications', label: 'Bildirishnomalar', icon: '🔔', badge: unread },
+    ...(isDev ? [{ to: base + '/prep', label: 'BSB savollar', icon: '📘' }] : []),
+    { to: base + '/mocks', label: 'Mocklar', icon: '📝' },
+    { to: base + '/activity', label: 'Faollar jadvali', icon: '🏆' },
+    { to: base + '/settings', label: 'Sozlamalar', icon: '⚙️' },
   ];
   return (
     <Layout brand="Muhandislik maktabi" roleLabel={roleLabel} user={user} nav={nav} onLogout={onLogout} chat={isDev ? { role: 'developer', user } : null}>

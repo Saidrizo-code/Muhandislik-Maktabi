@@ -41,10 +41,14 @@ function findStudent(db, id) {
 function findTeacher(db, id) {
   return db.teachers.find((t) => t.id === id);
 }
-const ADMIN_ROLES = ['director', 'vice', 'developer'];
+// Lavozim faqat ikkita: admin (direktor, direktor o'rinbosari, maslahatchi) va dasturchi
+const ADMIN_ROLES = ['admin', 'developer'];
+function adminRoleOf(a) {
+  return a?.role === 'developer' ? 'developer' : 'admin';
+}
 function adminPublic(a) {
   const { password, ...rest } = a || {};
-  return { ...rest, role: 'admin', adminRole: a?.role || 'vice', id: a?.id || 'admin' };
+  return { ...rest, role: 'admin', adminRole: adminRoleOf(a), id: a?.id || 'admin' };
 }
 function teacherGroups(t) {
   if (Array.isArray(t.groups) && t.groups.length) return t.groups;
@@ -103,10 +107,14 @@ app.post('/api/login', (req, res) => {
   const p = String(password || '');
   if (role === 'admin' || !role) {
     const a = (db.admins || []).find((x) => x.login === l && x.password === p);
-    if (a) return res.json({ role: 'admin', user: adminPublic(a) });
+    if (a) {
+      const u = adminPublic(a);
+      if (u.adminRole === 'developer') return res.json({ role: 'developer', user: { ...u, role: 'developer' } });
+      return res.json({ role: 'admin', user: u });
+    }
     // Eski admin logini: dasturchi sifatida kiradi
     if (l === db.settings.adminLogin && p === db.settings.adminPassword) {
-      return res.json({ role: 'admin', user: { id: 'admin', firstName: 'Dasturchi', lastName: '', login: l, role: 'admin', adminRole: 'developer' } });
+      return res.json({ role: 'developer', user: { id: 'admin', firstName: 'Dasturchi', lastName: '', login: l, role: 'developer', adminRole: 'developer' } });
     }
   }
   if (role === 'student' || !role) {
@@ -641,9 +649,11 @@ app.delete('/api/teachers/:id', (req, res) => {
 app.get('/api/admins', (_req, res) => res.json((getDB().admins || []).map(adminPublic)));
 app.post('/api/admins', (req, res) => {
   const db = getDB();
-  const { firstName, lastName, login, password, role } = req.body || {};
+  const { firstName, lastName, login, password } = req.body || {};
+  const role = req.body?.role === 'developer' ? 'developer' : 'admin';
+  if (!ADMIN_ROLES.includes(role)) return res.status(400).json({ error: "Lavozim noto'g'ri" });
   const l = String(login || '').trim();
-  if (!String(firstName || '').trim() || !l || !password || !ADMIN_ROLES.includes(role)) {
+  if (!String(firstName || '').trim() || !l || !password) {
     return res.status(400).json({ error: "Ism, login, parol va lavozimni kiriting" });
   }
   const taken =
@@ -684,12 +694,12 @@ app.put('/api/admins/:id', (req, res) => {
   if (lastName !== undefined) a.lastName = String(lastName).trim();
   if (password) a.password = String(password);
   if (role !== undefined) {
-    if (!ADMIN_ROLES.includes(role)) return res.status(400).json({ error: "Lavozim noto'g'ri" });
-    if (a.role === 'developer' && role !== 'developer') {
-      const devs = (db.admins || []).filter((x) => x.role === 'developer');
+    const nextRole = role === 'developer' ? 'developer' : 'admin';
+    if (a.role === 'developer' && nextRole !== 'developer') {
+      const devs = (db.admins || []).filter((x) => adminRoleOf(x) === 'developer');
       if (devs.length <= 1) return res.status(400).json({ error: "Kamida bitta dasturchi qolishi kerak" });
     }
-    a.role = role;
+    a.role = nextRole;
   }
   save();
   res.json(adminPublic(a));
@@ -698,7 +708,7 @@ app.delete('/api/admins/:id', (req, res) => {
   const db = getDB();
   const a = (db.admins || []).find((x) => x.id === req.params.id);
   if (!a) return res.status(404).json({ error: 'Admin topilmadi' });
-  if (a.role === 'developer' && (db.admins || []).filter((x) => x.role === 'developer').length <= 1) {
+  if (adminRoleOf(a) === 'developer' && (db.admins || []).filter((x) => adminRoleOf(x) === 'developer').length <= 1) {
     return res.status(400).json({ error: "Kamida bitta dasturchi qolishi kerak" });
   }
   db.admins = db.admins.filter((x) => x.id !== a.id);
@@ -1226,6 +1236,10 @@ app.post('/api/notifications', (req, res) => {
   } else if (fromRole === 'developer') {
     const adm = (db.admins || []).find((x) => x.id === fromId);
     fromName = adm ? (`${adm.firstName} ${adm.lastName}`.trim() || 'Dasturchi') : 'Dasturchi';
+    senderId = adm ? adm.id : 'admin';
+  } else if (fromRole === 'admin') {
+    const adm = (db.admins || []).find((x) => x.id === fromId);
+    fromName = adm ? (`${adm.firstName} ${adm.lastName}`.trim() || 'Admin') : 'Admin';
     senderId = adm ? adm.id : 'admin';
   }
 

@@ -8,8 +8,9 @@ export function isRedNotification(n) {
   return n.kind === 'warning' || n.kind === 'complaint';
 }
 
-export function NotificationItem({ n, onDelete }) {
+export function NotificationItem({ n, onDelete, adminView }) {
   const red = isRedNotification(n);
+  const fromRoleLabel = n.fromRole === 'developer' ? (adminView ? 'Dasturchi' : 'Admin') : (ROLE_LABEL[n.fromRole] || n.fromRole);
   return (
     <div className={'card item notif' + (red ? ' red' : '')}>
       <div className="item-head">
@@ -20,7 +21,7 @@ export function NotificationItem({ n, onDelete }) {
             {!n.read && <span className="tag blue"> Yangi</span>}
           </div>
           <div className="tags">
-            <span className="tag">Kimdan: {n.fromName} ({ROLE_LABEL[n.fromRole] || n.fromRole})</span>
+            <span className="tag">Kimdan: {n.fromName} ({fromRoleLabel})</span>
             {n.toName && n.toRole !== 'admin' && <span className="tag">Kimga: {n.toName}{n.group && n.toRole === 'student' ? ` (${n.group})` : ''}</span>}
             {n.toRole === 'admin' && <span className="tag">Kimga: Admin</span>}
             {n.category === 'taklif' && n.group && <span className="tag">{n.group}</span>}
